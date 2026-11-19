@@ -75,6 +75,7 @@ final class RSVPE_Plugin {
 		add_action( 'add_meta_boxes_post', array( $this, 'add_event_box' ) );
 		add_action( 'save_post_post', array( $this, 'save_event' ), 10, 2 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'assets' ) );
+		add_action( 'admin_enqueue_scripts', array( $this, 'assets' ) );
 		add_shortcode( 'rsvp_events', array( $this, 'shortcode' ) );
 		add_action( 'init', array( $this, 'register_block' ) );
 		add_action( 'admin_post_rsvpe_submit', array( $this, 'submit_rsvp' ) );
