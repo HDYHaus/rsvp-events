@@ -1,0 +1,652 @@
+<?php
+if ( ! defined( 'ABSPATH' ) ) {
+	exit;
+}
+
+final class RSVPE_Plugin {
+	const CATEGORY_SLUG = 'rsvp-event';
+	const TABLE_SUFFIX   = 'rsvpe_rsvps';
+	private static $instance;
+
+	public static function instance() {
+		if ( ! self::$instance ) {
+			self::$instance = new self();
+		}
+		return self::$instance;
+	}
+
+	public static function activate() {
+		global $wpdb;
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+		$table   = $wpdb->prefix . self::TABLE_SUFFIX;
+		$charset = $wpdb->get_charset_collate();
+		$sql     = "CREATE TABLE {$table} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			event_id bigint(20) unsigned NOT NULL,
+			user_id bigint(20) unsigned NOT NULL DEFAULT 0,
+			name varchar(190) NOT NULL,
+			email varchar(190) NOT NULL DEFAULT '',
+			phone varchar(60) NOT NULL DEFAULT '',
+			guests smallint(5) unsigned NOT NULL DEFAULT 1,
+			status varchar(20) NOT NULL DEFAULT 'confirmed',
+			payment_status varchar(20) NOT NULL DEFAULT 'unpaid',
+			created_at datetime NOT NULL,
+			updated_at datetime NOT NULL,
+			PRIMARY KEY  (id),
+			KEY event_id (event_id),
+			KEY event_email (event_id,email),
+			KEY user_event (user_id,event_id),
+			KEY status (status)
+		) {$charset};";
+		dbDelta( $sql );
+		self::ensure_category();
+		if ( ! get_option( 'rsvpe_settings' ) ) {
+			add_option( 'rsvpe_settings', self::default_settings() );
+		}
+		flush_rewrite_rules();
+	}
+
+	public static function deactivate() {
+		wp_clear_scheduled_hook( 'rsvpe_generate_occurrences' );
+		flush_rewrite_rules();
+	}
+
+	private static function default_settings() {
+		return array(
+			'access'      => 'both',
+			'email'       => 1,
+			'require_email' => 1,
+			'require_phone' => 0,
+			'template'    => 'cards',
+			'notify_admin'=> 1,
+		);
+	}
+
+	private static function ensure_category() {
+		if ( ! term_exists( self::CATEGORY_SLUG, 'category' ) ) {
+			wp_insert_term( __( 'Events', 'rsvp-events' ), 'category', array( 'slug' => self::CATEGORY_SLUG ) );
+		}
+	}
+
+	private function __construct() {
+		add_action( 'init', array( $this, 'register' ) );
+		add_action( 'admin_init', array( $this, 'register_settings' ) );
+		add_action( 'admin_menu', array( $this, 'admin_menu' ) );
+		add_action( 'add_meta_boxes_post', array( $this, 'add_event_box' ) );
+		add_action( 'save_post_post', array( $this, 'save_event' ), 10, 2 );
+		add_action( 'wp_enqueue_scripts', array( $this, 'assets' ) );
+		add_shortcode( 'rsvp_events', array( $this, 'shortcode' ) );
+		add_action( 'init', array( $this, 'register_block' ) );
+		add_action( 'admin_post_rsvpe_submit', array( $this, 'submit_rsvp' ) );
+		add_action( 'admin_post_nopriv_rsvpe_submit', array( $this, 'submit_rsvp' ) );
+		add_action( 'admin_post_rsvpe_calendar', array( $this, 'download_ics' ) );
+		add_action( 'admin_post_nopriv_rsvpe_calendar', array( $this, 'download_ics' ) );
+		add_action( 'admin_post_rsvpe_status', array( $this, 'update_status' ) );
+		add_action( 'pre_get_posts', array( $this, 'event_category_order' ) );
+		add_filter( 'the_content', array( $this, 'event_content' ) );
+		add_action( 'rsvpe_generate_occurrences', array( $this, 'generate_occurrences' ), 10, 1 );
+		add_action( 'before_delete_post', array( $this, 'delete_event_rsvps' ) );
+	}
+
+	public function register() {
+		self::ensure_category();
+	}
+
+	public function register_block() {
+		wp_register_script(
+			'rsvpe-block',
+			RSVPE_URL . 'assets/block.js',
+			array( 'wp-blocks', 'wp-element', 'wp-components', 'wp-block-editor', 'wp-server-side-render' ),
+			RSVPE_VERSION,
+			true
+		);
+		register_block_type( 'rsvp-events/list', array(
+			'api_version'     => 2,
+			'editor_script'   => 'rsvpe-block',
+			'render_callback' => function( $attributes ) {
+				$view     = isset( $attributes['view'] ) ? sanitize_key( $attributes['view'] ) : 'grid';
+				$template = isset( $attributes['template'] ) ? sanitize_key( $attributes['template'] ) : '';
+				return $this->shortcode( array( 'view' => $view, 'template' => $template ) );
+			},
+			'attributes'      => array(
+				'view'     => array( 'type' => 'string', 'default' => 'grid' ),
+				'template' => array( 'type' => 'string', 'default' => '' ),
+			),
+		) );
+	}
+
+	public function assets() {
+		wp_enqueue_style( 'rsvpe-style', RSVPE_URL . 'assets/events.css', array(), RSVPE_VERSION );
+	}
+
+	public function register_settings() {
+		register_setting( 'rsvpe_settings_group', 'rsvpe_settings', array( $this, 'sanitize_settings' ) );
+	}
+
+	public function sanitize_settings( $input ) {
+		$input = is_array( $input ) ? $input : array();
+		return array(
+			'access'        => in_array( $input['access'] ?? '', array( 'both', 'logged_in', 'visitors' ), true ) ? $input['access'] : 'both',
+			'email'         => empty( $input['email'] ) ? 0 : 1,
+			'require_email' => empty( $input['require_email'] ) ? 0 : 1,
+			'require_phone' => empty( $input['require_phone'] ) ? 0 : 1,
+			'template'      => in_array( $input['template'] ?? '', array( 'cards', 'editorial', 'compact' ), true ) ? $input['template'] : 'cards',
+			'notify_admin'  => empty( $input['notify_admin'] ) ? 0 : 1,
+		);
+	}
+
+	public function admin_menu() {
+		add_options_page( __( 'RSVP Events', 'rsvp-events' ), __( 'RSVP Events', 'rsvp-events' ), 'manage_options', 'rsvpe-settings', array( $this, 'settings_page' ) );
+		add_submenu_page( 'edit.php', __( 'Event RSVPs', 'rsvp-events' ), __( 'RSVPs', 'rsvp-events' ), 'edit_posts', 'rsvpe-rsvps', array( $this, 'rsvps_page' ) );
+	}
+
+	public function settings_page() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		$s = wp_parse_args( get_option( 'rsvpe_settings', array() ), self::default_settings() );
+		?>
+		<div class="wrap"><h1><?php esc_html_e( 'RSVP Events settings', 'rsvp-events' ); ?></h1>
+		<form method="post" action="options.php"><?php settings_fields( 'rsvpe_settings_group' ); ?>
+		<table class="form-table"><tbody>
+		<tr><th><?php esc_html_e( 'Who can RSVP by default', 'rsvp-events' ); ?></th><td><select name="rsvpe_settings[access]"><option value="both" <?php selected( $s['access'], 'both' ); ?>><?php esc_html_e( 'Visitors and logged-in users', 'rsvp-events' ); ?></option><option value="logged_in" <?php selected( $s['access'], 'logged_in' ); ?>><?php esc_html_e( 'Logged-in users only', 'rsvp-events' ); ?></option><option value="visitors" <?php selected( $s['access'], 'visitors' ); ?>><?php esc_html_e( 'Visitors only', 'rsvp-events' ); ?></option></select></td></tr>
+		<tr><th><?php esc_html_e( 'Email confirmations', 'rsvp-events' ); ?></th><td><label><input type="checkbox" name="rsvpe_settings[email]" value="1" <?php checked( $s['email'] ); ?>> <?php esc_html_e( 'Send confirmation email when an address is available', 'rsvp-events' ); ?></label></td></tr>
+		<tr><th><?php esc_html_e( 'Contact fields', 'rsvp-events' ); ?></th><td><label><input type="checkbox" name="rsvpe_settings[require_email]" value="1" <?php checked( $s['require_email'] ); ?>> <?php esc_html_e( 'Require email', 'rsvp-events' ); ?></label><br><label><input type="checkbox" name="rsvpe_settings[require_phone]" value="1" <?php checked( $s['require_phone'] ); ?>> <?php esc_html_e( 'Require telephone', 'rsvp-events' ); ?></label></td></tr>
+		<tr><th><?php esc_html_e( 'Default event layout', 'rsvp-events' ); ?></th><td><select name="rsvpe_settings[template]"><option value="cards" <?php selected( $s['template'], 'cards' ); ?>>Cards</option><option value="editorial" <?php selected( $s['template'], 'editorial' ); ?>>Editorial</option><option value="compact" <?php selected( $s['template'], 'compact' ); ?>>Compact</option></select></td></tr>
+		<tr><th><?php esc_html_e( 'Admin notifications', 'rsvp-events' ); ?></th><td><label><input type="checkbox" name="rsvpe_settings[notify_admin]" value="1" <?php checked( $s['notify_admin'] ); ?>> <?php esc_html_e( 'Email the site administrator for new RSVPs', 'rsvp-events' ); ?></label></td></tr>
+		</tbody></table><?php submit_button(); ?></form>
+		<p><?php esc_html_e( 'Events are regular posts assigned to the Events category. Use [rsvp_events view="calendar"], [rsvp_events view="grid"], or [rsvp_events view="list"].', 'rsvp-events' ); ?></p></div>
+		<?php
+	}
+
+	public function add_event_box() {
+		add_meta_box( 'rsvpe-event-details', __( 'Event details and RSVP settings', 'rsvp-events' ), array( $this, 'event_box' ), 'post', 'normal', 'high' );
+	}
+
+	public function event_box( $post ) {
+		$fields = array(
+			'start' => get_post_meta( $post->ID, '_rsvpe_start', true ),
+			'end' => get_post_meta( $post->ID, '_rsvpe_end', true ),
+			'venue' => get_post_meta( $post->ID, '_rsvpe_venue', true ),
+			'capacity' => get_post_meta( $post->ID, '_rsvpe_capacity', true ),
+			'max_guests' => get_post_meta( $post->ID, '_rsvpe_max_guests', true ),
+			'price' => get_post_meta( $post->ID, '_rsvpe_price', true ),
+			'paid' => get_post_meta( $post->ID, '_rsvpe_paid', true ),
+			'status' => get_post_meta( $post->ID, '_rsvpe_default_status', true ),
+			'access' => get_post_meta( $post->ID, '_rsvpe_access', true ),
+			'show_count' => get_post_meta( $post->ID, '_rsvpe_show_count', true ),
+			'pending_capacity' => get_post_meta( $post->ID, '_rsvpe_pending_capacity', true ),
+			'approval' => get_post_meta( $post->ID, '_rsvpe_approval', true ),
+			'recurrence' => get_post_meta( $post->ID, '_rsvpe_recurrence', true ),
+			'until' => get_post_meta( $post->ID, '_rsvpe_until', true ),
+			'template' => get_post_meta( $post->ID, '_rsvpe_template', true ),
+			'series' => get_post_meta( $post->ID, '_rsvpe_series', true ),
+			'series_scope' => 'this',
+		);
+		$owner_id = absint( get_post_meta( $post->ID, '_rsvpe_series_owner', true ) );
+		if ( $owner_id ) {
+			$fields['recurrence'] = get_post_meta( $owner_id, '_rsvpe_recurrence', true );
+			$fields['until'] = get_post_meta( $owner_id, '_rsvpe_until', true );
+		}
+		wp_nonce_field( 'rsvpe_save_event', 'rsvpe_nonce' );
+		?>
+		<p><?php esc_html_e( 'Enter a start date to turn this regular post into an event. It will be assigned to the Events category when published.', 'rsvp-events' ); ?></p>
+		<div class="rsvpe-admin-grid">
+		<label><?php esc_html_e( 'Start date and time', 'rsvp-events' ); ?><input type="datetime-local" name="rsvpe[start]" value="<?php echo esc_attr( $this->datetime_local( $fields['start'] ) ); ?>"></label>
+		<label><?php esc_html_e( 'End date and time', 'rsvp-events' ); ?><input type="datetime-local" name="rsvpe[end]" value="<?php echo esc_attr( $this->datetime_local( $fields['end'] ) ); ?>"></label>
+		<label><?php esc_html_e( 'Venue', 'rsvp-events' ); ?><input type="text" name="rsvpe[venue]" value="<?php echo esc_attr( $fields['venue'] ); ?>"></label>
+		<label><?php esc_html_e( 'Capacity (0 = unlimited)', 'rsvp-events' ); ?><input type="number" min="0" name="rsvpe[capacity]" value="<?php echo esc_attr( $fields['capacity'] ); ?>"></label>
+		<label><?php esc_html_e( 'Maximum guests per RSVP', 'rsvp-events' ); ?><input type="number" min="1" name="rsvpe[max_guests]" value="<?php echo esc_attr( $fields['max_guests'] ?: 1 ); ?>"></label>
+		<label><?php esc_html_e( 'Paid event', 'rsvp-events' ); ?><span><input type="checkbox" name="rsvpe[paid]" value="1" <?php checked( $fields['paid'] ); ?>> <?php esc_html_e( 'Yes — payment is handled separately', 'rsvp-events' ); ?></span></label>
+		<label><?php esc_html_e( 'Price note (display only)', 'rsvp-events' ); ?><input type="text" name="rsvpe[price]" value="<?php echo esc_attr( $fields['price'] ); ?>" placeholder="e.g. €25 per guest"></label>
+		<label><?php esc_html_e( 'Default RSVP status', 'rsvp-events' ); ?><select name="rsvpe[status]"><option value="confirmed" <?php selected( $fields['status'] ?: 'confirmed', 'confirmed' ); ?>><?php esc_html_e( 'Confirmed', 'rsvp-events' ); ?></option><option value="pending" <?php selected( $fields['status'], 'pending' ); ?>><?php esc_html_e( 'Pending owner review', 'rsvp-events' ); ?></option></select></label>
+		<label><?php esc_html_e( 'Who can RSVP', 'rsvp-events' ); ?><select name="rsvpe[access]"><option value="default" <?php selected( $fields['access'] ?: 'default', 'default' ); ?>><?php esc_html_e( 'Use site default', 'rsvp-events' ); ?></option><option value="both" <?php selected( $fields['access'], 'both' ); ?>><?php esc_html_e( 'Visitors and logged-in users', 'rsvp-events' ); ?></option><option value="logged_in" <?php selected( $fields['access'], 'logged_in' ); ?>><?php esc_html_e( 'Logged-in users only', 'rsvp-events' ); ?></option><option value="visitors" <?php selected( $fields['access'], 'visitors' ); ?>><?php esc_html_e( 'Visitors only', 'rsvp-events' ); ?></option></select></label>
+		<label><?php esc_html_e( 'RSVP count', 'rsvp-events' ); ?><span><input type="checkbox" name="rsvpe[show_count]" value="1" <?php checked( $fields['show_count'] ); ?>> <?php esc_html_e( 'Show confirmed guests publicly', 'rsvp-events' ); ?></span></label>
+		<label><?php esc_html_e( 'Pending RSVPs and capacity', 'rsvp-events' ); ?><span><input type="checkbox" name="rsvpe[pending_capacity]" value="1" <?php checked( $fields['pending_capacity'] ); ?>> <?php esc_html_e( 'Count pending RSVPs toward capacity', 'rsvp-events' ); ?></span></label>
+		<label><?php esc_html_e( 'Require approval', 'rsvp-events' ); ?><span><input type="checkbox" name="rsvpe[approval]" value="1" <?php checked( $fields['approval'] ); ?>> <?php esc_html_e( 'Free RSVPs start pending', 'rsvp-events' ); ?></span></label>
+		<label><?php esc_html_e( 'Layout for this event', 'rsvp-events' ); ?><select name="rsvpe[template]"><option value="" <?php selected( $fields['template'], '' ); ?>><?php esc_html_e( 'Use site default', 'rsvp-events' ); ?></option><option value="cards" <?php selected( $fields['template'], 'cards' ); ?>>Cards</option><option value="editorial" <?php selected( $fields['template'], 'editorial' ); ?>>Editorial</option><option value="compact" <?php selected( $fields['template'], 'compact' ); ?>>Compact</option></select></label>
+		<label><?php esc_html_e( 'Repeat event', 'rsvp-events' ); ?><select name="rsvpe[recurrence]"><option value="" <?php selected( $fields['recurrence'], '' ); ?>><?php esc_html_e( 'Does not repeat', 'rsvp-events' ); ?></option><option value="weekly" <?php selected( $fields['recurrence'], 'weekly' ); ?>><?php esc_html_e( 'Weekly', 'rsvp-events' ); ?></option><option value="monthly" <?php selected( $fields['recurrence'], 'monthly' ); ?>><?php esc_html_e( 'Monthly', 'rsvp-events' ); ?></option></select></label>
+		<label><?php esc_html_e( 'Repeat until', 'rsvp-events' ); ?><input type="date" name="rsvpe[until]" value="<?php echo esc_attr( $fields['until'] ); ?>"><small><?php esc_html_e( 'Occurrences become individual event posts.', 'rsvp-events' ); ?></small></label>
+		<?php if ( $fields['series'] ) : ?><label><?php esc_html_e( 'Series edit scope', 'rsvp-events' ); ?><select name="rsvpe[series_scope]"><option value="this"><?php esc_html_e( 'This event only', 'rsvp-events' ); ?></option><option value="future"><?php esc_html_e( 'This event and future occurrences', 'rsvp-events' ); ?></option></select></label><?php endif; ?>
+		</div>
+		<?php
+	}
+
+	public function save_event( $post_id, $post ) {
+		if ( empty( $_POST['rsvpe_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['rsvpe_nonce'] ) ), 'rsvpe_save_event' ) || wp_is_post_revision( $post_id ) || ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) || ! current_user_can( 'edit_post', $post_id ) ) {
+			return;
+		}
+		$data  = isset( $_POST['rsvpe'] ) && is_array( $_POST['rsvpe'] ) ? wp_unslash( $_POST['rsvpe'] ) : array();
+		$start = sanitize_text_field( $data['start'] ?? '' );
+		$end   = sanitize_text_field( $data['end'] ?? '' );
+		if ( $start ) {
+			$this->set_meta( $post_id, '_rsvpe_start', $this->local_to_mysql( $start ) );
+			$this->set_meta( $post_id, '_rsvpe_end', $end ? $this->local_to_mysql( $end ) : '' );
+			$this->set_meta( $post_id, '_rsvpe_venue', sanitize_text_field( $data['venue'] ?? '' ) );
+			$this->set_meta( $post_id, '_rsvpe_capacity', absint( $data['capacity'] ?? 0 ) );
+			$this->set_meta( $post_id, '_rsvpe_max_guests', max( 1, absint( $data['max_guests'] ?? 1 ) ) );
+			$this->set_meta( $post_id, '_rsvpe_paid', empty( $data['paid'] ) ? 0 : 1 );
+			$this->set_meta( $post_id, '_rsvpe_price', sanitize_text_field( $data['price'] ?? '' ) );
+			$this->set_meta( $post_id, '_rsvpe_default_status', in_array( $data['status'] ?? '', array( 'pending', 'confirmed' ), true ) ? $data['status'] : 'confirmed' );
+			$this->set_meta( $post_id, '_rsvpe_access', in_array( $data['access'] ?? '', array( 'default', 'both', 'visitors', 'logged_in' ), true ) ? $data['access'] : 'default' );
+			$this->set_meta( $post_id, '_rsvpe_show_count', empty( $data['show_count'] ) ? 0 : 1 );
+			$this->set_meta( $post_id, '_rsvpe_pending_capacity', empty( $data['pending_capacity'] ) ? 0 : 1 );
+			$this->set_meta( $post_id, '_rsvpe_approval', empty( $data['approval'] ) ? 0 : 1 );
+			$this->set_meta( $post_id, '_rsvpe_template', in_array( $data['template'] ?? '', array( 'cards', 'editorial', 'compact' ), true ) ? $data['template'] : '' );
+			wp_set_object_terms( $post_id, self::CATEGORY_SLUG, 'category', true );
+			$recurrence = in_array( $data['recurrence'] ?? '', array( 'weekly', 'monthly' ), true ) ? $data['recurrence'] : '';
+			$this->set_meta( $post_id, '_rsvpe_recurrence', $recurrence );
+			$until = sanitize_text_field( $data['until'] ?? '' );
+			$this->set_meta( $post_id, '_rsvpe_until', preg_match( '/^\d{4}-\d{2}-\d{2}$/', $until ) ? $until : '' );
+			if ( get_post_meta( $post_id, '_rsvpe_series', true ) && ( $data['series_scope'] ?? 'this' ) === 'future' ) {
+				$this->sync_future_occurrences( $post_id, $post );
+			}
+			if ( $recurrence && ! wp_is_post_autosave( $post_id ) ) {
+				$this->sync_series( $post_id, $post, $recurrence, $until );
+			}
+		} else {
+			delete_post_meta( $post_id, '_rsvpe_start' );
+		}
+	}
+
+	private function set_meta( $id, $key, $value ) {
+		update_post_meta( $id, $key, $value );
+	}
+
+	private function datetime_local( $mysql ) {
+		if ( ! $mysql ) {
+			return '';
+		}
+		$ts = get_date_from_gmt( $mysql, 'Y-m-d H:i' );
+		return $ts ? str_replace( ' ', 'T', $ts ) : '';
+	}
+
+	private function local_to_mysql( $value ) {
+		try {
+			$date = new DateTimeImmutable( str_replace( 'T', ' ', $value ), wp_timezone() );
+			return $date->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
+		} catch ( Exception $exception ) {
+			return '';
+		}
+	}
+
+	private function sync_series( $source_id, $source_post, $frequency, $until ) {
+		$start = get_post_meta( $source_id, '_rsvpe_start', true );
+		if ( ! $start ) {
+			return;
+		}
+		$start_ts = strtotime( $start . ' UTC' );
+		$end      = get_post_meta( $source_id, '_rsvpe_end', true );
+		$duration = $end ? max( 0, strtotime( $end . ' UTC' ) - $start_ts ) : 0;
+		$limit    = $until ? strtotime( $until . ' 23:59:59 UTC' ) : strtotime( '+12 months', $start_ts );
+		$series   = get_post_meta( $source_id, '_rsvpe_series', true );
+		if ( ! $series ) {
+			$series = wp_generate_uuid4();
+			update_post_meta( $source_id, '_rsvpe_series', $series );
+		}
+		$timestamp = $start_ts;
+		for ( $i = 0; $i < 120; $i++ ) {
+			$timestamp = strtotime( 'weekly' === $frequency ? '+1 week' : '+1 month', $timestamp );
+			if ( ! $timestamp || $timestamp > $limit ) {
+				break;
+			}
+			$existing = get_posts( array( 'post_type' => 'post', 'post_status' => array( 'publish', 'future', 'draft', 'pending' ), 'fields' => 'ids', 'posts_per_page' => 1, 'meta_key' => '_rsvpe_series', 'meta_value' => $series, 'meta_query' => array( array( 'key' => '_rsvpe_occurrence', 'value' => gmdate( 'Y-m-d H:i:s', $timestamp ), 'compare' => '=' ) ) ) );
+			if ( $existing ) {
+				$id = (int) $existing[0];
+				if ( $timestamp > current_time( 'timestamp' ) ) {
+					$this->copy_event_fields( $source_id, $id );
+				}
+				continue;
+			}
+			$title = sprintf( '%s — %s', $source_post->post_title, wp_date( get_option( 'date_format' ), $timestamp ) );
+			$id = wp_insert_post( array(
+				'post_type' => 'post', 'post_status' => 'publish', 'post_title' => $title,
+				'post_content' => $source_post->post_content, 'post_excerpt' => $source_post->post_excerpt,
+				'post_author' => $source_post->post_author, 'post_category' => wp_get_post_categories( $source_id ),
+				'meta_input' => array( '_rsvpe_series' => $series, '_rsvpe_series_owner' => $source_id, '_rsvpe_occurrence' => gmdate( 'Y-m-d H:i:s', $timestamp ) ),
+			) );
+			if ( $id && ! is_wp_error( $id ) ) {
+				$this->copy_event_fields( $source_id, $id );
+				update_post_meta( $id, '_rsvpe_start', gmdate( 'Y-m-d H:i:s', $timestamp ) );
+				update_post_meta( $id, '_rsvpe_end', $duration ? gmdate( 'Y-m-d H:i:s', $timestamp + $duration ) : '' );
+				update_post_meta( $id, '_rsvpe_series', $series );
+				update_post_meta( $id, '_rsvpe_series_owner', $source_id );
+				update_post_meta( $id, '_rsvpe_occurrence', gmdate( 'Y-m-d H:i:s', $timestamp ) );
+			}
+		}
+	}
+
+	private function sync_future_occurrences( $edited_id, $edited_post ) {
+		$series = get_post_meta( $edited_id, '_rsvpe_series', true );
+		$start = get_post_meta( $edited_id, '_rsvpe_start', true );
+		if ( ! $series || ! $start ) { return; }
+		$cutoff = strtotime( $start . ' UTC' );
+		$source_end = get_post_meta( $edited_id, '_rsvpe_end', true );
+		$duration = $source_end ? max( 0, strtotime( $source_end . ' UTC' ) - $cutoff ) : 0;
+		$posts = get_posts( array( 'post_type' => 'post', 'post_status' => array( 'publish', 'future', 'draft', 'pending' ), 'posts_per_page' => -1, 'meta_key' => '_rsvpe_series', 'meta_value' => $series ) );
+		foreach ( $posts as $future ) {
+			if ( $future->ID === $edited_id ) { continue; }
+			$occurrence = get_post_meta( $future->ID, '_rsvpe_occurrence', true );
+			if ( ! $occurrence || strtotime( $occurrence . ' UTC' ) <= $cutoff ) { continue; }
+			$future_start = new DateTimeImmutable( $occurrence, new DateTimeZone( 'UTC' ) );
+			$source_start = new DateTimeImmutable( $start, new DateTimeZone( 'UTC' ) );
+			$new_start = $future_start->setTime( (int) $source_start->format( 'H' ), (int) $source_start->format( 'i' ), (int) $source_start->format( 's' ) );
+			wp_update_post( array( 'ID' => $future->ID, 'post_title' => sprintf( '%s — %s', $edited_post->post_title, wp_date( get_option( 'date_format' ), $new_start->getTimestamp() ) ), 'post_content' => $edited_post->post_content, 'post_excerpt' => $edited_post->post_excerpt ) );
+			$this->copy_event_fields( $edited_id, $future->ID );
+			update_post_meta( $future->ID, '_rsvpe_start', $new_start->format( 'Y-m-d H:i:s' ) );
+			update_post_meta( $future->ID, '_rsvpe_end', $duration ? $new_start->modify( '+' . $duration . ' seconds' )->format( 'Y-m-d H:i:s' ) : '' );
+		}
+	}
+
+	private function copy_event_fields( $from, $to ) {
+		$keys = array( '_rsvpe_venue', '_rsvpe_capacity', '_rsvpe_max_guests', '_rsvpe_paid', '_rsvpe_price', '_rsvpe_default_status', '_rsvpe_access', '_rsvpe_show_count', '_rsvpe_pending_capacity', '_rsvpe_approval', '_rsvpe_template' );
+		foreach ( $keys as $key ) {
+			$value = get_post_meta( $from, $key, true );
+			if ( '' !== $value ) {
+				update_post_meta( $to, $key, $value );
+			}
+		}
+		$terms = wp_get_object_terms( $from, 'category', array( 'fields' => 'ids' ) );
+		if ( ! is_wp_error( $terms ) ) {
+			wp_set_object_terms( $to, $terms, 'category' );
+		}
+	}
+
+	public function generate_occurrences( $post_id ) {
+		$post = get_post( $post_id );
+		if ( $post ) {
+			$this->sync_series( $post_id, $post, get_post_meta( $post_id, '_rsvpe_recurrence', true ), get_post_meta( $post_id, '_rsvpe_until', true ) );
+		}
+	}
+
+	public function event_category_order( $query ) {
+		if ( ! is_admin() && $query->is_main_query() && $query->is_category( self::CATEGORY_SLUG ) && ! $query->get( 'orderby' ) ) {
+			$query->set( 'meta_key', '_rsvpe_start' );
+			$query->set( 'orderby', 'meta_value' );
+			$query->set( 'order', 'ASC' );
+			$query->set( 'meta_query', array( array( 'key' => '_rsvpe_start', 'compare' => 'EXISTS' ) ) );
+		}
+	}
+
+	public function event_content( $content ) {
+		if ( ! is_singular( 'post' ) || ! in_the_loop() || ! is_main_query() || ! get_post_meta( get_the_ID(), '_rsvpe_start', true ) ) {
+			return $content;
+		}
+		return $content . $this->event_detail( get_the_ID() );
+	}
+
+	public function shortcode( $attributes ) {
+		$attributes = shortcode_atts( array( 'view' => 'grid', 'template' => '' ), $attributes, 'rsvp_events' );
+		$view       = in_array( $attributes['view'], array( 'calendar', 'grid', 'list' ), true ) ? $attributes['view'] : 'grid';
+		$template   = in_array( $attributes['template'], array( 'cards', 'editorial', 'compact' ), true ) ? $attributes['template'] : '';
+		$settings   = wp_parse_args( get_option( 'rsvpe_settings', array() ), self::default_settings() );
+		$template   = $template ?: $settings['template'];
+		$month      = isset( $_GET['rsvpe_month'] ) ? sanitize_text_field( wp_unslash( $_GET['rsvpe_month'] ) ) : current_time( 'Y-m' );
+		if ( ! preg_match( '/^\d{4}-\d{2}$/', $month ) ) {
+			$month = current_time( 'Y-m' );
+		}
+		$from       = 'calendar' === $view ? $month . '-01 00:00:00' : current_time( 'mysql', true );
+		$to         = 'calendar' === $view ? gmdate( 'Y-m-t 23:59:59', strtotime( $from ) ) : gmdate( 'Y-m-d H:i:s', strtotime( '+12 months', strtotime( $from . ' UTC' ) ) );
+		$events     = get_posts( array(
+			'post_type' => 'post', 'post_status' => 'publish', 'posts_per_page' => 100,
+			'category_name' => self::CATEGORY_SLUG, 'meta_key' => '_rsvpe_start', 'orderby' => 'meta_value', 'order' => 'ASC',
+			'meta_query' => array( array( 'key' => '_rsvpe_start', 'value' => array( $from, $to ), 'compare' => 'BETWEEN', 'type' => 'DATETIME' ) ),
+		) );
+		if ( 'calendar' === $view ) {
+			return $this->calendar_view( $events, $month );
+		}
+		$html = '<div class="rsvpe-events rsvpe-' . esc_attr( $view ) . ' rsvpe-' . esc_attr( $template ) . '">';
+		foreach ( $events as $event ) {
+			$html .= $this->event_card( $event->ID, $template, $view );
+		}
+		if ( ! $events ) {
+			$html .= '<p class="rsvpe-empty">' . esc_html__( 'No events scheduled for this month.', 'rsvp-events' ) . '</p>';
+		}
+		return $html . '</div>';
+	}
+
+	private function event_card( $id, $template, $view ) {
+		$start = get_post_meta( $id, '_rsvpe_start', true );
+		$venue = get_post_meta( $id, '_rsvpe_venue', true );
+		$price = get_post_meta( $id, '_rsvpe_price', true );
+		$html  = '<article class="rsvpe-card rsvpe-card-' . esc_attr( $template ) . '">';
+		if ( has_post_thumbnail( $id ) ) {
+			$html .= '<a class="rsvpe-image" href="' . esc_url( get_permalink( $id ) ) . '">' . get_the_post_thumbnail( $id, 'large' ) . '</a>';
+		}
+		$html .= '<div class="rsvpe-card-body"><time datetime="' . esc_attr( get_date_from_gmt( $start, 'c' ) ) . '">' . esc_html( wp_date( get_option( 'date_format' ) . ' · ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ) ) . '</time>';
+		$html .= '<h3><a href="' . esc_url( get_permalink( $id ) ) . '">' . esc_html( get_the_title( $id ) ) . '</a></h3>';
+		if ( $venue ) { $html .= '<p class="rsvpe-venue">' . esc_html( $venue ) . '</p>'; }
+		if ( $price ) { $html .= '<p class="rsvpe-price">' . esc_html( $price ) . '</p>'; }
+		$html .= '<p class="rsvpe-excerpt">' . esc_html( wp_trim_words( get_the_excerpt( $id ), 'editorial' === $template ? 30 : 18 ) ) . '</p>';
+		$html .= '<a class="rsvpe-link" href="' . esc_url( get_permalink( $id ) ) . '">' . esc_html__( 'Event details and RSVP', 'rsvp-events' ) . ' <span aria-hidden="true">→</span></a></div></article>';
+		return $html;
+	}
+
+	private function calendar_view( $events, $month ) {
+		$ts         = strtotime( $month . '-01' );
+		$year       = (int) gmdate( 'Y', $ts );
+		$month_num  = (int) gmdate( 'n', $ts );
+		$days       = (int) gmdate( 't', $ts );
+		$first_day  = (int) gmdate( 'N', $ts );
+		$prev       = gmdate( 'Y-m', strtotime( '-1 month', $ts ) );
+		$next       = gmdate( 'Y-m', strtotime( '+1 month', $ts ) );
+		$map        = array();
+		foreach ( $events as $event ) {
+			$day = (int) get_date_from_gmt( get_post_meta( $event->ID, '_rsvpe_start', true ), 'j' );
+			$map[ $day ][] = $event;
+		}
+		$base = remove_query_arg( 'rsvpe_month' );
+		$html = '<div class="rsvpe-calendar"><header><a href="' . esc_url( add_query_arg( 'rsvpe_month', $prev, $base ) ) . '" aria-label="' . esc_attr__( 'Previous month', 'rsvp-events' ) . '">‹</a><h2>' . esc_html( wp_date( 'F Y', $ts ) ) . '</h2><a href="' . esc_url( add_query_arg( 'rsvpe_month', $next, $base ) ) . '" aria-label="' . esc_attr__( 'Next month', 'rsvp-events' ) . '">›</a></header><div class="rsvpe-calendar-grid">';
+		foreach ( array( __( 'Mon', 'rsvp-events' ), __( 'Tue', 'rsvp-events' ), __( 'Wed', 'rsvp-events' ), __( 'Thu', 'rsvp-events' ), __( 'Fri', 'rsvp-events' ), __( 'Sat', 'rsvp-events' ), __( 'Sun', 'rsvp-events' ) ) as $weekday ) {
+			$html .= '<div class="rsvpe-weekday">' . esc_html( $weekday ) . '</div>';
+		}
+		for ( $i = 1; $i < $first_day; $i++ ) { $html .= '<div class="rsvpe-day is-empty"></div>'; }
+		for ( $day = 1; $day <= $days; $day++ ) {
+			$html .= '<div class="rsvpe-day"><span>' . esc_html( $day ) . '</span>';
+			foreach ( $map[ $day ] ?? array() as $event ) {
+				$html .= '<a href="' . esc_url( get_permalink( $event->ID ) ) . '">' . esc_html( get_the_title( $event->ID ) ) . '</a>';
+			}
+			$html .= '</div>';
+		}
+		return $html . '</div></div>';
+	}
+
+	private function event_detail( $id ) {
+		$start = get_post_meta( $id, '_rsvpe_start', true );
+		$end   = get_post_meta( $id, '_rsvpe_end', true );
+		$venue = get_post_meta( $id, '_rsvpe_venue', true );
+		$price = get_post_meta( $id, '_rsvpe_price', true );
+		$show  = get_post_meta( $id, '_rsvpe_show_count', true );
+		$settings = wp_parse_args( get_option( 'rsvpe_settings', array() ), self::default_settings() );
+		$access = get_post_meta( $id, '_rsvpe_access', true );
+		$access = ( 'default' === $access || ! $access ) ? $settings['access'] : $access;
+		$html = '<section class="rsvpe-detail"><dl>';
+		$html .= '<div><dt>' . esc_html__( 'When', 'rsvp-events' ) . '</dt><dd><time datetime="' . esc_attr( get_date_from_gmt( $start, 'c' ) ) . '">' . esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ) ) . '</time>';
+		if ( $end ) { $html .= ' – ' . esc_html( wp_date( get_option( 'time_format' ), strtotime( $end . ' UTC' ) ) ); }
+		$html .= '</dd></div>';
+		if ( $venue ) { $html .= '<div><dt>' . esc_html__( 'Where', 'rsvp-events' ) . '</dt><dd>' . esc_html( $venue ) . '</dd></div>'; }
+		if ( $price ) { $html .= '<div><dt>' . esc_html__( 'Price', 'rsvp-events' ) . '</dt><dd>' . esc_html( $price ) . '</dd></div>'; }
+		if ( $show ) { $html .= '<div><dt>' . esc_html__( 'Confirmed guests', 'rsvp-events' ) . '</dt><dd>' . esc_html( $this->guest_count( $id, array( 'confirmed' ) ) ) . '</dd></div>'; }
+		$html .= '</dl><a class="rsvpe-calendar-link" href="' . esc_url( admin_url( 'admin-post.php?action=rsvpe_calendar&event=' . $id ) ) . '">' . esc_html__( 'Add to calendar', 'rsvp-events' ) . '</a>';
+		if ( is_user_logged_in() && 'visitors' === $access ) {
+			$html .= '<p>' . esc_html__( 'This event accepts visitor RSVPs only.', 'rsvp-events' ) . '</p>';
+		} elseif ( ! is_user_logged_in() && 'logged_in' === $access ) {
+			$html .= '<p>' . esc_html__( 'Please log in to RSVP to this event.', 'rsvp-events' ) . '</p>';
+		} else {
+			$html .= $this->rsvp_form( $id, $settings );
+		}
+		return $html . '</section>';
+	}
+
+	private function rsvp_form( $event_id, $settings ) {
+		$user = wp_get_current_user();
+		$required_email = ! empty( $settings['require_email'] );
+		$required_phone = ! empty( $settings['require_phone'] );
+		$max = max( 1, (int) get_post_meta( $event_id, '_rsvpe_max_guests', true ) );
+		$existing = $this->find_rsvp( $event_id, get_current_user_id(), $user->user_email );
+		$name = $existing ? $existing->name : ( $user->exists() ? $user->display_name : '' );
+		$email = $existing ? $existing->email : ( $user->exists() ? $user->user_email : '' );
+		$phone = $existing ? $existing->phone : '';
+		$guests = $existing ? (int) $existing->guests : 1;
+		$notice = isset( $_GET['rsvpe_message'] ) ? sanitize_text_field( wp_unslash( $_GET['rsvpe_message'] ) ) : '';
+		$html = '<div class="rsvpe-form-wrap"><h2>' . esc_html__( 'RSVP', 'rsvp-events' ) . '</h2>';
+		if ( $notice ) { $html .= '<p class="rsvpe-notice" role="status">' . esc_html( $notice ) . '</p>'; }
+		$html .= '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="rsvpe_submit"><input type="hidden" name="event_id" value="' . esc_attr( $event_id ) . '">';
+		$html .= wp_nonce_field( 'rsvpe_rsvp_' . $event_id, '_wpnonce', true, false );
+		$html .= '<label>' . esc_html__( 'Name', 'rsvp-events' ) . '<input required name="name" value="' . esc_attr( $name ) . '" autocomplete="name"></label>';
+		$html .= '<label>' . esc_html__( 'Email', 'rsvp-events' ) . ( $required_email ? ' <span>*</span>' : '' ) . '<input type="email" ' . ( $required_email ? 'required' : '' ) . ' name="email" value="' . esc_attr( $email ) . '" autocomplete="email"></label>';
+		$html .= '<label>' . esc_html__( 'Telephone', 'rsvp-events' ) . ( $required_phone ? ' <span>*</span>' : '' ) . '<input type="tel" ' . ( $required_phone ? 'required' : '' ) . ' name="phone" value="' . esc_attr( $phone ) . '" autocomplete="tel"></label>';
+		$html .= '<label>' . esc_html__( 'Number of guests (including you)', 'rsvp-events' ) . '<input type="number" min="1" max="' . esc_attr( $max ) . '" name="guests" value="' . esc_attr( min( $guests, $max ) ) . '" required></label>';
+		$html .= '<button type="submit">' . esc_html( $existing ? __( 'Update RSVP', 'rsvp-events' ) : __( 'Send RSVP', 'rsvp-events' ) ) . '</button></form></div>';
+		return $html;
+	}
+
+	public function submit_rsvp() {
+		$event_id = absint( $_POST['event_id'] ?? 0 );
+		$event    = get_post( $event_id );
+		if ( ! $event || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ?? '' ) ), 'rsvpe_rsvp_' . $event_id ) || ! get_post_meta( $event_id, '_rsvpe_start', true ) ) {
+			wp_die( esc_html__( 'This RSVP form has expired. Please return to the event and try again.', 'rsvp-events' ), '', array( 'response' => 400 ) );
+		}
+		$settings = wp_parse_args( get_option( 'rsvpe_settings', array() ), self::default_settings() );
+		$access = get_post_meta( $event_id, '_rsvpe_access', true );
+		$access = ( 'default' === $access || ! $access ) ? $settings['access'] : $access;
+		if ( ( 'logged_in' === $access && ! is_user_logged_in() ) || ( 'visitors' === $access && is_user_logged_in() ) ) {
+			$this->redirect_message( $event_id, __( 'RSVP access is restricted for this event.', 'rsvp-events' ) );
+		}
+		$name = sanitize_text_field( wp_unslash( $_POST['name'] ?? '' ) );
+		$email = sanitize_email( wp_unslash( $_POST['email'] ?? '' ) );
+		$phone = sanitize_text_field( wp_unslash( $_POST['phone'] ?? '' ) );
+		$guests = max( 1, absint( $_POST['guests'] ?? 1 ) );
+		if ( ! $name || ( $settings['require_email'] && ! is_email( $email ) ) || ( ! empty( $email ) && ! is_email( $email ) ) || ( $settings['require_phone'] && ! $phone ) ) {
+			$this->redirect_message( $event_id, __( 'Please check the required RSVP details.', 'rsvp-events' ) );
+		}
+		$max = max( 1, (int) get_post_meta( $event_id, '_rsvpe_max_guests', true ) );
+		if ( $guests > $max ) {
+			$this->redirect_message( $event_id, sprintf( __( 'You can reserve up to %d guests per RSVP.', 'rsvp-events' ), $max ) );
+		}
+		$existing = $this->find_rsvp( $event_id, get_current_user_id(), $email );
+		$capacity = absint( get_post_meta( $event_id, '_rsvpe_capacity', true ) );
+		$pending_counts = get_post_meta( $event_id, '_rsvpe_pending_capacity', true );
+		$statuses = $pending_counts ? array( 'pending', 'confirmed' ) : array( 'confirmed' );
+		$occupied = $this->guest_count( $event_id, $statuses );
+		$old_counted = $existing && in_array( $existing->status, $statuses, true ) ? (int) $existing->guests : 0;
+		$paid = get_post_meta( $event_id, '_rsvpe_paid', true );
+		$approval = get_post_meta( $event_id, '_rsvpe_approval', true );
+		$status = $paid ? ( get_post_meta( $event_id, '_rsvpe_default_status', true ) ?: 'pending' ) : ( $approval ? 'pending' : 'confirmed' );
+		$new_counted = in_array( $status, $statuses, true ) ? $guests : 0;
+		if ( $capacity && $occupied - $old_counted + $new_counted > $capacity ) {
+			$this->redirect_message( $event_id, __( 'Sorry, there are not enough places left for this RSVP.', 'rsvp-events' ) );
+		}
+		$now = current_time( 'mysql', true );
+		$row = array( 'event_id' => $event_id, 'user_id' => get_current_user_id(), 'name' => $name, 'email' => $email, 'phone' => $phone, 'guests' => $guests, 'status' => $status, 'payment_status' => $paid ? 'unpaid' : 'not_required', 'updated_at' => $now );
+		global $wpdb;
+		$table = $wpdb->prefix . self::TABLE_SUFFIX;
+		if ( $existing ) {
+			$wpdb->update( $table, $row, array( 'id' => $existing->id ) );
+			$rsvp_id = (int) $existing->id;
+		} else {
+			$row['created_at'] = $now;
+			$wpdb->insert( $table, $row );
+			$rsvp_id = (int) $wpdb->insert_id;
+		}
+		if ( $settings['email'] && $email ) {
+			$this->send_confirmation( $event_id, $email, $name, $guests, $status );
+		}
+		if ( $settings['notify_admin'] ) {
+			wp_mail( get_option( 'admin_email' ), sprintf( __( 'New RSVP: %s', 'rsvp-events' ), get_the_title( $event_id ) ), sprintf( __( '%1$s has submitted an RSVP for %2$s (%3$d guests, status: %4$s).', 'rsvp-events' ), $name, get_the_title( $event_id ), $guests, $status ) );
+		}
+		$this->redirect_message( $event_id, 'pending' === $status ? __( 'Your RSVP has been received and is awaiting confirmation.', 'rsvp-events' ) : __( 'Your RSVP is confirmed. You can add the event to your calendar below.', 'rsvp-events' ) );
+	}
+
+	private function redirect_message( $event_id, $message ) {
+		wp_safe_redirect( add_query_arg( 'rsvpe_message', rawurlencode( $message ), get_permalink( $event_id ) ) );
+		exit;
+	}
+
+	private function find_rsvp( $event_id, $user_id, $email ) {
+		global $wpdb;
+		$table = $wpdb->prefix . self::TABLE_SUFFIX;
+		if ( $user_id ) {
+			$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE event_id = %d AND user_id = %d ORDER BY id DESC LIMIT 1", $event_id, $user_id ) );
+			if ( $row ) { return $row; }
+		}
+		if ( $email ) {
+			return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE event_id = %d AND email = %s ORDER BY id DESC LIMIT 1", $event_id, $email ) );
+		}
+		return null;
+	}
+
+	private function guest_count( $event_id, $statuses ) {
+		global $wpdb;
+		$table = $wpdb->prefix . self::TABLE_SUFFIX;
+		$placeholders = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
+		$args = array_merge( array( $event_id ), $statuses );
+		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(SUM(guests),0) FROM {$table} WHERE event_id = %d AND status IN ({$placeholders})", $args ) );
+	}
+
+	private function send_confirmation( $event_id, $email, $name, $guests, $status ) {
+		$start = get_post_meta( $event_id, '_rsvpe_start', true );
+		$calendar = admin_url( 'admin-post.php?action=rsvpe_calendar&event=' . $event_id );
+		$subject = sprintf( __( 'RSVP received: %s', 'rsvp-events' ), get_the_title( $event_id ) );
+		$message = sprintf( __( 'Hello %1$s,\n\nYour RSVP for %2$s has been recorded for %3$d guest(s). Status: %4$s.\n\nEvent date: %5$s\nAdd to calendar: %6$s\n\n%7$s', 'rsvp-events' ), $name, get_the_title( $event_id ), $guests, $status, wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ), $calendar, get_permalink( $event_id ) );
+		wp_mail( $email, $subject, $message );
+	}
+
+	public function download_ics() {
+		$id = absint( $_GET['event'] ?? 0 );
+		$start = get_post_meta( $id, '_rsvpe_start', true );
+		if ( ! $id || ! $start || 'publish' !== get_post_status( $id ) ) {
+			wp_die( esc_html__( 'Event not found.', 'rsvp-events' ), '', array( 'response' => 404 ) );
+		}
+		$end = get_post_meta( $id, '_rsvpe_end', true );
+		if ( ! $end ) { $end = gmdate( 'Y-m-d H:i:s', strtotime( $start . ' UTC' ) + HOUR_IN_SECONDS ); }
+		$escape = function( $value ) { return str_replace( array( "\\", ";", ",", "\n" ), array( "\\\\", "\\;", "\\,", "\\n" ), $value ); };
+		header( 'Content-Type: text/calendar; charset=utf-8' );
+		header( 'Content-Disposition: attachment; filename="event-' . $id . '.ics"' );
+		echo "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//RSVP Events//EN\r\nBEGIN:VEVENT\r\n";
+		echo 'UID:' . esc_html( $id . '@' . wp_parse_url( home_url(), PHP_URL_HOST ) ) . "\r\n";
+		echo 'DTSTAMP:' . gmdate( 'Ymd\THis\Z' ) . "\r\n";
+		echo 'DTSTART:' . gmdate( 'Ymd\THis\Z', strtotime( $start . ' UTC' ) ) . "\r\n";
+		echo 'DTEND:' . gmdate( 'Ymd\THis\Z', strtotime( $end . ' UTC' ) ) . "\r\n";
+		echo 'SUMMARY:' . $escape( get_the_title( $id ) ) . "\r\n";
+		echo 'DESCRIPTION:' . $escape( wp_strip_all_tags( get_permalink( $id ) ) ) . "\r\n";
+		echo 'LOCATION:' . $escape( get_post_meta( $id, '_rsvpe_venue', true ) ) . "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+		exit;
+	}
+
+	public function rsvps_page() {
+		if ( ! current_user_can( 'edit_posts' ) ) { return; }
+		global $wpdb;
+		$table = $wpdb->prefix . self::TABLE_SUFFIX;
+		$event_id = absint( $_GET['event'] ?? 0 );
+		$events = get_posts( array( 'post_type' => 'post', 'post_status' => array( 'publish', 'future', 'draft' ), 'posts_per_page' => -1, 'category_name' => self::CATEGORY_SLUG, 'meta_key' => '_rsvpe_start', 'orderby' => 'meta_value', 'order' => 'ASC' ) );
+		if ( ! $event_id && $events ) { $event_id = $events[0]->ID; }
+		$rows = $event_id ? $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE event_id = %d ORDER BY created_at DESC", $event_id ) ) : array();
+		?>
+		<div class="wrap"><h1><?php esc_html_e( 'Event RSVPs', 'rsvp-events' ); ?></h1>
+		<form method="get"><input type="hidden" name="post_type" value="post"><input type="hidden" name="page" value="rsvpe-rsvps"><label><?php esc_html_e( 'Event', 'rsvp-events' ); ?> <select name="event" onchange="this.form.submit()"><?php foreach ( $events as $event ) : ?><option value="<?php echo esc_attr( $event->ID ); ?>" <?php selected( $event_id, $event->ID ); ?>><?php echo esc_html( get_the_title( $event->ID ) ); ?></option><?php endforeach; ?></select></label></form>
+		<?php if ( ! $rows ) : ?><p><?php esc_html_e( 'No RSVPs for this event yet.', 'rsvp-events' ); ?></p><?php else : ?>
+		<table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Name', 'rsvp-events' ); ?></th><th>Email</th><th><?php esc_html_e( 'Telephone', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Guests', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Status', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Payment', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Update', 'rsvp-events' ); ?></th></tr></thead><tbody>
+		<?php foreach ( $rows as $row ) : ?><tr><td><?php echo esc_html( $row->name ); ?></td><td><?php echo esc_html( $row->email ); ?></td><td><?php echo esc_html( $row->phone ); ?></td><td><?php echo esc_html( $row->guests ); ?></td><td><?php echo esc_html( ucfirst( $row->status ) ); ?></td><td><?php echo esc_html( ucfirst( str_replace( '_', ' ', $row->payment_status ) ) ); ?></td><td><form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><input type="hidden" name="action" value="rsvpe_status"><input type="hidden" name="event_id" value="<?php echo esc_attr( $event_id ); ?>"><input type="hidden" name="rsvp_id" value="<?php echo esc_attr( $row->id ); ?>"><?php wp_nonce_field( 'rsvpe_status_' . $row->id ); ?><select name="status"><option value="pending" <?php selected( $row->status, 'pending' ); ?>><?php esc_html_e( 'Pending', 'rsvp-events' ); ?></option><option value="confirmed" <?php selected( $row->status, 'confirmed' ); ?>><?php esc_html_e( 'Confirmed', 'rsvp-events' ); ?></option><option value="declined" <?php selected( $row->status, 'declined' ); ?>><?php esc_html_e( 'Declined', 'rsvp-events' ); ?></option><option value="cancelled" <?php selected( $row->status, 'cancelled' ); ?>><?php esc_html_e( 'Cancelled', 'rsvp-events' ); ?></option></select> <select name="payment"><option value="unpaid" <?php selected( $row->payment_status, 'unpaid' ); ?>><?php esc_html_e( 'Unpaid', 'rsvp-events' ); ?></option><option value="paid" <?php selected( $row->payment_status, 'paid' ); ?>><?php esc_html_e( 'Paid', 'rsvp-events' ); ?></option><option value="not_required" <?php selected( $row->payment_status, 'not_required' ); ?>><?php esc_html_e( 'N/A', 'rsvp-events' ); ?></option></select> <button class="button"><?php esc_html_e( 'Save', 'rsvp-events' ); ?></button></form></td></tr><?php endforeach; ?>
+		</tbody></table><?php endif; ?></div><?php
+	}
+
+	public function update_status() {
+		$id = absint( $_POST['rsvp_id'] ?? 0 );
+		$event_id = absint( $_POST['event_id'] ?? 0 );
+		check_admin_referer( 'rsvpe_status_' . $id );
+		if ( ! current_user_can( 'edit_post', $event_id ) ) { wp_die( esc_html__( 'You are not allowed to update this RSVP.', 'rsvp-events' ) ); }
+		$status = in_array( $_POST['status'] ?? '', array( 'pending', 'confirmed', 'declined', 'cancelled' ), true ) ? sanitize_key( $_POST['status'] ) : 'pending';
+		$payment = in_array( $_POST['payment'] ?? '', array( 'unpaid', 'paid', 'not_required' ), true ) ? sanitize_key( $_POST['payment'] ) : 'unpaid';
+		global $wpdb;
+		$wpdb->update( $wpdb->prefix . self::TABLE_SUFFIX, array( 'status' => $status, 'payment_status' => $payment, 'updated_at' => current_time( 'mysql', true ) ), array( 'id' => $id, 'event_id' => $event_id ) );
+		wp_safe_redirect( add_query_arg( array( 'post_type' => 'post', 'page' => 'rsvpe-rsvps', 'event' => $event_id ), admin_url( 'edit.php' ) ) );
+		exit;
+	}
+
+	public function delete_event_rsvps( $post_id ) {
+		if ( 'post' !== get_post_type( $post_id ) || ! get_post_meta( $post_id, '_rsvpe_start', true ) ) { return; }
+		global $wpdb;
+		$wpdb->delete( $wpdb->prefix . self::TABLE_SUFFIX, array( 'event_id' => $post_id ) );
+	}
+}
