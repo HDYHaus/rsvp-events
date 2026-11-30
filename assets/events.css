@@ -62,5 +62,9 @@
 .rsvpe-admin-grid>label { display:grid; gap:5px; font-weight:600; }
 .rsvpe-admin-grid input[type=text],.rsvpe-admin-grid input[type=datetime-local],.rsvpe-admin-grid input[type=date],.rsvpe-admin-grid input[type=number],.rsvpe-admin-grid select { width:100%; max-width:100%; }
 .rsvpe-admin-grid small { display:block; font-weight:400; color:#646970; }
+.rsvpe-event-filters { display:flex; align-items:end; flex-wrap:wrap; gap:10px; margin-block:1rem 1.5rem; }
+.rsvpe-event-filters label { display:grid; gap:4px; font-weight:600; }
+.rsvpe-event-filters input[type=search] { min-width:min(280px,70vw); }
+.rsvpe-event-filters select { min-width:140px; }
 @media(min-width:782px) { .rsvpe-admin-grid { grid-template-columns:1fr 1fr; } }
 @media(max-width:600px) { .rsvpe-list .rsvpe-card { grid-template-columns:1fr; } .rsvpe-list .rsvpe-card .rsvpe-image { aspect-ratio:16/9; } .rsvpe-day { min-height:68px; padding:.25rem; } .rsvpe-day a { font-size:.75em; } .rsvpe-weekday { font-size:.75em; } }

@@ -1045,13 +1045,42 @@ final class RSVPE_Plugin {
 		if ( ! current_user_can( 'edit_posts' ) ) { return; }
 		global $wpdb;
 		$table = $wpdb->prefix . self::TABLE_SUFFIX;
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only event selector on the RSVP admin page.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only RSVP event filters.
 		$event_id = absint( $_GET['event'] ?? 0 );
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only RSVP event filters.
+		$event_search = isset( $_GET['event_search'] ) ? sanitize_text_field( wp_unslash( $_GET['event_search'] ) ) : '';
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only RSVP event filters.
+		$event_period = isset( $_GET['event_period'] ) ? sanitize_key( wp_unslash( $_GET['event_period'] ) ) : 'all';
+		if ( ! in_array( $event_period, array( 'all', 'upcoming', 'past' ), true ) ) { $event_period = 'all'; }
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only RSVP event pagination.
+		$event_page = max( 1, absint( $_GET['event_page'] ?? 1 ) );
 		$events = $this->get_event_posts( array( 'publish', 'future', 'draft' ) );
-		usort( $events, function( $left, $right ) {
-			return strcmp( get_post_meta( $left->ID, '_rsvpe_start', true ), get_post_meta( $right->ID, '_rsvpe_start', true ) );
+		$event_map = array();
+		$filtered_events = array();
+		$now = current_time( 'mysql', true );
+		foreach ( $events as $event ) {
+			$event_map[ (int) $event->ID ] = $event;
+			$start = get_post_meta( $event->ID, '_rsvpe_start', true );
+			$title = get_the_title( $event->ID );
+			if ( $event_search && false === stripos( $title, $event_search ) ) { continue; }
+			if ( 'upcoming' === $event_period && ( ! $start || $start < $now ) ) { continue; }
+			if ( 'past' === $event_period && ( ! $start || $start >= $now ) ) { continue; }
+			$filtered_events[] = $event;
+		}
+		usort( $filtered_events, function( $left, $right ) use ( $now ) {
+			$left_start = get_post_meta( $left->ID, '_rsvpe_start', true );
+			$right_start = get_post_meta( $right->ID, '_rsvpe_start', true );
+			$left_upcoming = $left_start && $left_start >= $now;
+			$right_upcoming = $right_start && $right_start >= $now;
+			if ( $left_upcoming !== $right_upcoming ) { return $left_upcoming ? -1 : 1; }
+			return $left_upcoming ? strcmp( $left_start, $right_start ) : strcmp( $right_start, $left_start );
 		} );
-		if ( ! $event_id && $events ) { $event_id = $events[0]->ID; }
+		if ( ! isset( $event_map[ $event_id ] ) ) { $event_id = 0; }
+		$per_page = 20;
+		$total_events = count( $filtered_events );
+		$total_pages = max( 1, (int) ceil( $total_events / $per_page ) );
+		$event_page = min( $event_page, $total_pages );
+		$page_events = array_slice( $filtered_events, ( $event_page - 1 ) * $per_page, $per_page );
 		$rows = array();
 		if ( $event_id ) {
 			$cache_key = 'list_' . absint( $event_id ) . '_' . $this->rsvp_cache_version( $event_id );
@@ -1065,11 +1094,31 @@ final class RSVPE_Plugin {
 		}
 		?>
 		<div class="wrap"><h1><?php esc_html_e( 'Event RSVPs', 'rsvp-events' ); ?></h1>
-		<form method="get"><input type="hidden" name="page" value="rsvpe-rsvps"><label><?php esc_html_e( 'Event', 'rsvp-events' ); ?> <select name="event" onchange="this.form.submit()"><?php foreach ( $events as $event ) : ?><option value="<?php echo esc_attr( $event->ID ); ?>" <?php selected( $event_id, $event->ID ); ?>><?php echo esc_html( get_the_title( $event->ID ) ); ?></option><?php endforeach; ?></select></label></form>
-		<?php if ( ! $rows ) : ?><p><?php esc_html_e( 'No RSVPs for this event yet.', 'rsvp-events' ); ?></p><?php else : ?>
+		<form method="get" class="rsvpe-event-filters"><input type="hidden" name="page" value="rsvpe-rsvps">
+			<?php if ( $event_id ) : ?><input type="hidden" name="event" value="<?php echo esc_attr( $event_id ); ?>"><?php endif; ?>
+			<label for="rsvpe-event-search"><?php esc_html_e( 'Search events', 'rsvp-events' ); ?></label>
+			<input type="search" id="rsvpe-event-search" name="event_search" value="<?php echo esc_attr( $event_search ); ?>" class="regular-text" placeholder="<?php esc_attr_e( 'Search by event title', 'rsvp-events' ); ?>">
+			<label for="rsvpe-event-period"><?php esc_html_e( 'Date', 'rsvp-events' ); ?></label>
+			<select id="rsvpe-event-period" name="event_period"><option value="all" <?php selected( $event_period, 'all' ); ?>><?php esc_html_e( 'All events', 'rsvp-events' ); ?></option><option value="upcoming" <?php selected( $event_period, 'upcoming' ); ?>><?php esc_html_e( 'Upcoming', 'rsvp-events' ); ?></option><option value="past" <?php selected( $event_period, 'past' ); ?>><?php esc_html_e( 'Past', 'rsvp-events' ); ?></option></select>
+			<button type="submit" class="button"><?php esc_html_e( 'Filter events', 'rsvp-events' ); ?></button>
+			<?php if ( $event_search || 'all' !== $event_period ) : ?><a class="button" href="<?php echo esc_url( add_query_arg( array( 'page' => 'rsvpe-rsvps', 'event' => $event_id ?: false ), admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Clear filters', 'rsvp-events' ); ?></a><?php endif; ?>
+		</form>
+		<h2><?php esc_html_e( 'Events', 'rsvp-events' ); ?></h2>
+		<?php if ( ! $page_events ) : ?><p><?php esc_html_e( 'No events match these filters.', 'rsvp-events' ); ?></p><?php else : ?>
+		<p><?php printf( esc_html( _n( '%s event found.', '%s events found.', $total_events, 'rsvp-events' ) ), esc_html( number_format_i18n( $total_events ) ) ); ?></p>
+		<table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Event', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Date', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Status', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Manage', 'rsvp-events' ); ?></th></tr></thead><tbody>
+		<?php foreach ( $page_events as $event ) : $start = get_post_meta( $event->ID, '_rsvpe_start', true ); $view_url = add_query_arg( array( 'page' => 'rsvpe-rsvps', 'event' => $event->ID, 'event_search' => $event_search, 'event_period' => $event_period, 'event_page' => $event_page ), admin_url( 'admin.php' ) ); ?>
+		<tr><td><strong><?php echo esc_html( get_the_title( $event->ID ) ); ?></strong></td><td><?php echo $start ? esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ) ) : esc_html__( 'Date not set', 'rsvp-events' ); ?></td><td><?php echo esc_html( ucfirst( $event->post_status ) ); ?></td><td><a class="button<?php echo ( (int) $event->ID === $event_id ) ? ' button-primary' : ''; ?>" href="<?php echo esc_url( $view_url ); ?>"><?php esc_html_e( 'View RSVPs', 'rsvp-events' ); ?></a></td></tr>
+		<?php endforeach; ?></tbody></table>
+		<?php if ( $total_pages > 1 ) : $pagination_args = array( 'page' => 'rsvpe-rsvps', 'event_search' => $event_search, 'event_period' => $event_period ); if ( $event_id ) { $pagination_args['event'] = $event_id; } ?>
+		<div class="tablenav"><div class="tablenav-pages"><span class="displaying-num"><?php printf( esc_html__( 'Page %1$s of %2$s', 'rsvp-events' ), esc_html( number_format_i18n( $event_page ) ), esc_html( number_format_i18n( $total_pages ) ) ); ?></span>
+		<?php if ( $event_page > 1 ) : ?><a class="button" href="<?php echo esc_url( add_query_arg( array_merge( $pagination_args, array( 'event_page' => $event_page - 1 ) ), admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Previous', 'rsvp-events' ); ?></a><?php endif; ?>
+		<?php if ( $event_page < $total_pages ) : ?><a class="button" href="<?php echo esc_url( add_query_arg( array_merge( $pagination_args, array( 'event_page' => $event_page + 1 ) ), admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Next', 'rsvp-events' ); ?></a><?php endif; ?></div></div>
+		<?php endif; endif; ?>
+		<?php if ( $event_id && isset( $event_map[ $event_id ] ) ) : ?><h2><?php printf( esc_html__( 'RSVPs for %s', 'rsvp-events' ), esc_html( get_the_title( $event_id ) ) ); ?></h2><?php if ( ! $rows ) : ?><p><?php esc_html_e( 'No RSVPs for this event yet.', 'rsvp-events' ); ?></p><?php else : ?>
 		<table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Name', 'rsvp-events' ); ?></th><th>Email</th><th><?php esc_html_e( 'Telephone', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Guests', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Status', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Payment', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Update', 'rsvp-events' ); ?></th></tr></thead><tbody>
 		<?php foreach ( $rows as $row ) : ?><tr><td><?php echo esc_html( $row->name ); ?></td><td><?php echo esc_html( $row->email ); ?></td><td><?php echo esc_html( $row->phone ); ?></td><td><?php echo esc_html( $row->guests ); ?></td><td><?php echo esc_html( ucfirst( $row->status ) ); ?></td><td><?php echo esc_html( ucfirst( str_replace( '_', ' ', $row->payment_status ) ) ); ?></td><td><form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>"><input type="hidden" name="action" value="rsvpe_status"><input type="hidden" name="event_id" value="<?php echo esc_attr( $event_id ); ?>"><input type="hidden" name="rsvp_id" value="<?php echo esc_attr( $row->id ); ?>"><?php wp_nonce_field( 'rsvpe_status_' . $row->id ); ?><select name="status"><option value="pending" <?php selected( $row->status, 'pending' ); ?>><?php esc_html_e( 'Pending', 'rsvp-events' ); ?></option><option value="confirmed" <?php selected( $row->status, 'confirmed' ); ?>><?php esc_html_e( 'Confirmed', 'rsvp-events' ); ?></option><option value="declined" <?php selected( $row->status, 'declined' ); ?>><?php esc_html_e( 'Declined', 'rsvp-events' ); ?></option><option value="cancelled" <?php selected( $row->status, 'cancelled' ); ?>><?php esc_html_e( 'Cancelled', 'rsvp-events' ); ?></option></select> <select name="payment"><option value="unpaid" <?php selected( $row->payment_status, 'unpaid' ); ?>><?php esc_html_e( 'Unpaid', 'rsvp-events' ); ?></option><option value="paid" <?php selected( $row->payment_status, 'paid' ); ?>><?php esc_html_e( 'Paid', 'rsvp-events' ); ?></option><option value="not_required" <?php selected( $row->payment_status, 'not_required' ); ?>><?php esc_html_e( 'N/A', 'rsvp-events' ); ?></option></select> <button class="button"><?php esc_html_e( 'Save', 'rsvp-events' ); ?></button></form></td></tr><?php endforeach; ?>
-		</tbody></table><?php endif; ?></div><?php
+		</tbody></table><?php endif; endif; ?></div><?php
 	}
 
 	public function update_status() {
