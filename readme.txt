@@ -4,7 +4,7 @@ Tags: events, calendar, rsvp, registration, recurring
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.3.2
+Stable tag: 0.3.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -28,6 +28,9 @@ Recurring events create a separate WordPress post for each occurrence. Occurrenc
 Only fields enabled for an event are collected. RSVP name, email, telephone, guest count, account ID and RSVP/payment status are stored in the site's WordPress database. Site owners are responsible for explaining their data practices and handling retention requests. RSVP email is sent through the site's configured WordPress mail transport when an address is provided.
 
 == Changelog ==
+
+= 0.3.3 =
+* Fix public event pages after adding Google Calendar details.
 
 = 0.3.2 =
 * Add searchable, upcoming/past event filters and pagination to the RSVP admin event list.
