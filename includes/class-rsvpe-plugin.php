@@ -813,14 +813,15 @@ final class RSVPE_Plugin {
 		if ( $venue ) { $html .= '<div><dt>' . esc_html__( 'Where', 'rsvp-events' ) . '</dt><dd>' . esc_html( $venue ) . '</dd></div>'; }
 		if ( $price ) { $html .= '<div><dt>' . esc_html__( 'Price', 'rsvp-events' ) . '</dt><dd>' . esc_html( $price ) . '</dd></div>'; }
 		if ( $show ) { $html .= '<div><dt>' . esc_html__( 'Confirmed guests', 'rsvp-events' ) . '</dt><dd>' . esc_html( $this->guest_count( $id, array( 'confirmed' ) ) ) . '</dd></div>'; }
-		$start_timestamp = strtotime( $start . ' UTC' );
+		$start_timestamp = $start ? strtotime( $start . ' UTC' ) : false;
+		if ( false === $start_timestamp ) { $start_timestamp = current_time( 'timestamp', true ); }
 		$end_timestamp = $end ? strtotime( $end . ' UTC' ) : 0;
 		if ( ! $end_timestamp || $end_timestamp <= $start_timestamp ) { $end_timestamp = $start_timestamp + HOUR_IN_SECONDS; }
 		$google_calendar_url = add_query_arg( array(
 			'action'   => 'TEMPLATE',
 			'text'     => get_the_title( $id ),
 			'dates'    => gmdate( 'Ymd\\THis\\Z', $start_timestamp ) . '/' . gmdate( 'Ymd\\THis\\Z', $end_timestamp ),
-			'details'  => trim( wp_strip_all_tags( get_the_excerpt( $id ) ) . "\n\n" . get_permalink( $id ) ),
+			'details'  => get_permalink( $id ),
 			'location' => $venue,
 		), 'https://calendar.google.com/calendar/render' );
 		$html .= '</dl><div class="rsvpe-calendar-actions"><a class="rsvpe-google-calendar-link" href="' . esc_url( $google_calendar_url ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Add to Google Calendar', 'rsvp-events' ) . '</a><a class="rsvpe-calendar-link" href="' . esc_url( admin_url( 'admin-post.php?action=rsvpe_calendar&event=' . $id ) ) . '">' . esc_html__( 'Download calendar file (.ics)', 'rsvp-events' ) . '</a></div>';
