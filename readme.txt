@@ -35,6 +35,7 @@ Only fields enabled for an event are collected. RSVP name, email, telephone, gue
 * Add reusable event listing, month calendar, and single-event patterns; support theme-aware grid/list displays and calendar summaries.
 * Let site owners disable RSVPs per event and configure which contact fields are shown and required.
 * Improve recurrence administration and iframe editor styling.
+* Add plugin license metadata, translator context, and RFC-aware calendar output annotations.
 
 = 0.2.9 =
 * Limit the RSVP enabled default to its integer meta field so saved event metadata continues loading in the editor.
