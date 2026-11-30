@@ -478,6 +478,9 @@ final class RSVPE_Plugin {
 			$frequency = get_post_meta( $source_id, '_rsvpe_recurrence', true );
 			$until     = get_post_meta( $source_id, '_rsvpe_until', true );
 		}
+		if ( ! in_array( $frequency, array( 'weekly', 'monthly' ), true ) ) {
+			return;
+		}
 		$start = get_post_meta( $source_id, '_rsvpe_start', true );
 		if ( ! $start ) {
 			return;
