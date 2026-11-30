@@ -4,7 +4,7 @@ Tags: events, calendar, rsvp, registration, recurring
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.3.4
+Stable tag: 0.3.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -36,6 +36,10 @@ When both `WP_DEBUG` and `WP_DEBUG_LOG` are enabled, RSVP Events writes handled 
 = 0.3.4 =
 * Add opt-in, privacy-safe logging for handled date, database, and email failures.
 * Keep required RSVP markers inline and fix calendar modal action-link hover contrast.
+
+= 0.3.5 =
+* Open event RSVPs in a focused admin view with a Back to events link that restores the current filters and page.
+* Link event titles to the front end, add an edit action, and show the readable post status label.
 
 = 0.3.3 =
 * Fix public event pages after adding Google Calendar details.
