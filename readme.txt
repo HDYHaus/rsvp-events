@@ -4,7 +4,7 @@ Tags: events, calendar, rsvp, registration, recurring
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.3.3
+Stable tag: 0.3.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -27,7 +27,15 @@ Recurring events create a separate WordPress post for each occurrence. Occurrenc
 
 Only fields enabled for an event are collected. RSVP name, email, telephone, guest count, account ID and RSVP/payment status are stored in the site's WordPress database. Site owners are responsible for explaining their data practices and handling retention requests. RSVP email is sent through the site's configured WordPress mail transport when an address is provided.
 
+== Troubleshooting ==
+
+When both `WP_DEBUG` and `WP_DEBUG_LOG` are enabled, RSVP Events writes handled date conversion, recurring event creation, RSVP database write, and email delivery failures to the WordPress debug log (usually `wp-content/debug.log`). Entries include the event ID and relevant error details, but do not include guest names, email addresses, telephone numbers, or submitted RSVP fields. WordPress also records uncaught PHP errors when debug logging is enabled. Disable debug logging after troubleshooting on a live site.
+
 == Changelog ==
+
+= 0.3.4 =
+* Add opt-in, privacy-safe logging for handled date, database, and email failures.
+* Keep required RSVP markers inline and fix calendar modal action-link hover contrast.
 
 = 0.3.3 =
 * Fix public event pages after adding Google Calendar details.
