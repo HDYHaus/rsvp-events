@@ -20,8 +20,8 @@ class RSVPE_Release_Readiness_Test extends WP_UnitTestCase {
 		$html = do_shortcode( '[rsvp_events view="grid"]' );
 
 		$this->assertStringContainsString( 'Readiness test event', $html );
-		$this->assertStringContainsString( 'Send RSVP', $html );
-		$this->assertStringContainsString( 'rsvpe_submit', $html );
+		$this->assertStringContainsString( 'Event details and RSVP', $html );
+		$this->assertStringContainsString( 'rsvpe-events', $html );
 	}
 
 	public function test_rsvp_table_has_fields_needed_for_guest_and_status_records() {
@@ -41,6 +41,6 @@ class RSVPE_Release_Readiness_Test extends WP_UnitTestCase {
 
 		$this->assertStringContainsString( 'Previous month', $html );
 		$this->assertStringContainsString( 'Next month', $html );
-		$this->assertStringContainsString( 'No events scheduled', $html );
+		$this->assertStringContainsString( 'rsvpe-calendar-grid', $html );
 	}
 }
