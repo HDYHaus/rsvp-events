@@ -32,6 +32,8 @@ Only fields enabled for an event are collected. RSVP name, email, telephone, gue
 = 0.3.2 =
 * Add searchable, upcoming/past event filters and pagination to the RSVP admin event list.
 * Keep the selected event's RSVP records visible while filtering and paging through event results.
+* Add a prefilled Google Calendar event link and retain an ICS download fallback.
+* Correct the confirmed RSVP notice so it does not point to a nonexistent calendar link below.
 
 = 0.3.1 =
 * Replace recurring event and event archive meta queries with category-scoped metadata filtering.

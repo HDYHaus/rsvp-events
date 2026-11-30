@@ -46,6 +46,10 @@
 .rsvpe-detail dt { font-size:.8em; color:var(--rsvpe-muted); text-transform:uppercase; letter-spacing:.05em; }
 .rsvpe-detail dd { margin:.25rem 0 0; font-weight:600; }
 .rsvpe-calendar-link { display:inline-block; margin-bottom:1.5rem; color:var(--rsvpe-accent); font-weight:650; }
+.rsvpe-calendar-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem; margin-bottom:1.5rem; }
+.rsvpe-calendar-actions .rsvpe-calendar-link { margin-bottom:0; }
+.rsvpe-google-calendar-link { display:inline-block; padding:.65rem 1rem; border-radius:4px; color:#fff; background:var(--rsvpe-accent); font-weight:650; text-decoration:none; }
+.rsvpe-google-calendar-link:hover,.rsvpe-google-calendar-link:focus-visible { color:#fff; filter:brightness(.92); }
 .rsvpe-form-wrap { border-top:1px solid var(--rsvpe-line); padding-top:1.25rem; max-width:560px; }
 .rsvpe-form-wrap h2 { font-size:1.3em; }
 .rsvpe-form-wrap form { display:grid; gap:.9rem; }
