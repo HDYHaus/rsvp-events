@@ -871,10 +871,12 @@ final class RSVPE_Plugin {
 		global $wpdb;
 		$table = $wpdb->prefix . self::TABLE_SUFFIX;
 		if ( $existing ) {
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Writes use the plugin's custom table; related read caches are invalidated below.
 			$wpdb->update( $table, $row, array( 'id' => $existing->id ) );
 			$rsvp_id = (int) $existing->id;
 		} else {
 			$row['created_at'] = $now;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Writes use the plugin's custom table; related read caches are invalidated below.
 			$wpdb->insert( $table, $row );
 			$rsvp_id = (int) $wpdb->insert_id;
 		}
@@ -1041,6 +1043,7 @@ final class RSVPE_Plugin {
 		$status = in_array( $status_input, array( 'pending', 'confirmed', 'declined', 'cancelled' ), true ) ? $status_input : 'pending';
 		$payment = in_array( $payment_input, array( 'unpaid', 'paid', 'not_required' ), true ) ? $payment_input : 'unpaid';
 		global $wpdb;
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Writes use the plugin's custom table; related read caches are invalidated below.
 		$wpdb->update( $wpdb->prefix . self::TABLE_SUFFIX, array( 'status' => $status, 'payment_status' => $payment, 'updated_at' => current_time( 'mysql', true ) ), array( 'id' => $id, 'event_id' => $event_id ) );
 		$this->invalidate_rsvp_cache( $event_id );
 		wp_safe_redirect( add_query_arg( array( 'page' => 'rsvpe-rsvps', 'event' => $event_id ), admin_url( 'edit.php' ) ) );
@@ -1050,6 +1053,7 @@ final class RSVPE_Plugin {
 	public function delete_event_rsvps( $post_id ) {
 		if ( 'post' !== get_post_type( $post_id ) || ! get_post_meta( $post_id, '_rsvpe_start', true ) ) { return; }
 		global $wpdb;
+	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This deletes plugin-owned custom table records; related read caches are invalidated below.
 		$wpdb->delete( $wpdb->prefix . self::TABLE_SUFFIX, array( 'event_id' => $post_id ) );
 		$this->invalidate_rsvp_cache( $post_id );
 	}
