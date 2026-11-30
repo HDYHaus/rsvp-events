@@ -35,6 +35,7 @@ Only fields enabled for an event are collected. RSVP name, email, telephone, gue
 * Use WordPress nonce verification for RSVP submission and sanitize event settings before field validation.
 * Generate recurring occurrences from the original series master so titles do not accumulate occurrence dates or duplicate-looking entries.
 * Keep monthly occurrences anchored to the original day, including at month ends.
+* Add RSVP Events as a top-level admin menu, add a Plugins page Settings link, and identify HDY Haus as the linked author.
 
 = 0.3.0 =
 * Fix the RSVP admin event selector and status-update redirect so the page loads without a conflicting post type query.

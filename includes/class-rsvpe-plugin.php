@@ -77,6 +77,7 @@ final class RSVPE_Plugin {
 		add_action( 'init', array( $this, 'register' ) );
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
 		add_action( 'admin_menu', array( $this, 'admin_menu' ) );
+		add_filter( 'plugin_action_links_' . plugin_basename( RSVPE_FILE ), array( $this, 'plugin_action_links' ) );
 		add_action( 'add_meta_boxes_post', array( $this, 'add_event_box' ) );
 		add_action( 'save_post_post', array( $this, 'save_event' ), 10, 2 );
 		add_action( 'rest_after_insert_post', array( $this, 'save_rest_event' ), 10, 3 );
@@ -278,8 +279,15 @@ final class RSVPE_Plugin {
 	}
 
 	public function admin_menu() {
-		add_options_page( __( 'RSVP Events', 'rsvp-events' ), __( 'RSVP Events', 'rsvp-events' ), 'manage_options', 'rsvpe-settings', array( $this, 'settings_page' ) );
-		add_submenu_page( 'edit.php', __( 'Event RSVPs', 'rsvp-events' ), __( 'RSVPs', 'rsvp-events' ), 'edit_posts', 'rsvpe-rsvps', array( $this, 'rsvps_page' ) );
+		add_menu_page( __( 'RSVP Events', 'rsvp-events' ), __( 'RSVP Events', 'rsvp-events' ), 'edit_posts', 'rsvpe-rsvps', array( $this, 'rsvps_page' ), 'dashicons-calendar-alt', 58 );
+		add_submenu_page( 'rsvpe-rsvps', __( 'Event RSVPs', 'rsvp-events' ), __( 'RSVPs', 'rsvp-events' ), 'edit_posts', 'rsvpe-rsvps', array( $this, 'rsvps_page' ) );
+		add_submenu_page( 'rsvpe-rsvps', __( 'RSVP Events Settings', 'rsvp-events' ), __( 'Settings', 'rsvp-events' ), 'manage_options', 'rsvpe-settings', array( $this, 'settings_page' ) );
+	}
+
+	public function plugin_action_links( $links ) {
+		$settings_link = '<a href="' . esc_url( admin_url( 'admin.php?page=rsvpe-settings' ) ) . '">' . esc_html__( 'Settings', 'rsvp-events' ) . '</a>';
+		array_unshift( $links, $settings_link );
+		return $links;
 	}
 
 	public function settings_page() {
@@ -1078,7 +1086,7 @@ final class RSVPE_Plugin {
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Writes use the plugin's custom table; related read caches are invalidated below.
 		$wpdb->update( $wpdb->prefix . self::TABLE_SUFFIX, array( 'status' => $status, 'payment_status' => $payment, 'updated_at' => current_time( 'mysql', true ) ), array( 'id' => $id, 'event_id' => $event_id ) );
 		$this->invalidate_rsvp_cache( $event_id );
-		wp_safe_redirect( add_query_arg( array( 'page' => 'rsvpe-rsvps', 'event' => $event_id ), admin_url( 'edit.php' ) ) );
+		wp_safe_redirect( add_query_arg( array( 'page' => 'rsvpe-rsvps', 'event' => $event_id ), admin_url( 'admin.php' ) ) );
 		exit;
 	}
 
