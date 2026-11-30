@@ -1,31 +1,76 @@
 === RSVP Events ===
 Contributors: rsvp-events
 Tags: events, calendar, rsvp, registration, recurring
-Requires at least: 6.2
-Tested up to: 6.8
+Requires at least: 6.3
+Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.1.0
+Stable tag: 0.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Publish events as regular WordPress posts and collect RSVPs with calendar, layouts, guest limits, and manual confirmation.
+Create theme-aware event listings and calendars, recurring event series, and RSVP forms on regular WordPress posts.
 
 == Description ==
 
-RSVP Events adds event details to regular posts and places events in an Events category. It provides a month calendar, grid and list views, guest RSVP forms, recurrence, capacity controls, email confirmations, calendar downloads, and manual RSVP/payment status management.
+RSVP Events creates the Events category automatically and assigns posts with event dates to it. It provides reusable block patterns, a grid/list switcher, a month calendar with event summaries, optional per-event RSVP forms and contact fields, recurrence, capacity controls, email confirmations, calendar downloads, and manual RSVP/payment status management.
 
 == Installation ==
 
 1. Upload the `rsvp-events` folder to `/wp-content/plugins/`.
 2. Activate RSVP Events from the Plugins page.
-3. Create a regular post, add a start date in the Event details and RSVP settings panel, then publish it.
-4. Add `[rsvp_events view="calendar"]`, `[rsvp_events view="grid"]`, or `[rsvp_events view="list"]` to a page, or insert the RSVP Events block.
+3. Create a regular post, add its event details in the Event sidebar, then publish it.
+4. Insert an RSVP Events pattern or block, or use `[rsvp_events view="calendar"]`, `[rsvp_events view="grid"]`, or `[rsvp_events view="list"]` in a page.
+
+Recurring events create a separate WordPress post for each occurrence. Occurrences are grouped under their series in the Posts list. A series continues for twelve months by default unless a repeat-until date is set.
 
 == Privacy ==
 
-RSVP name, email, telephone, guest count, account ID and RSVP/payment status are stored in the site's WordPress database. Site owners are responsible for explaining their data practices and handling retention requests. RSVP email is sent through the site's configured WordPress mail transport.
+Only fields enabled for an event are collected. RSVP name, email, telephone, guest count, account ID and RSVP/payment status are stored in the site's WordPress database. Site owners are responsible for explaining their data practices and handling retention requests. RSVP email is sent through the site's configured WordPress mail transport when an address is provided.
 
 == Changelog ==
+
+= 0.3.0 =
+* Fix the RSVP admin event selector and status-update redirect so the page loads without a conflicting post type query.
+* Move event and RSVP settings into a dedicated Event editor sidebar with advanced RSVP field controls.
+* Add reusable event listing, month calendar, and single-event patterns; support theme-aware grid/list displays and calendar summaries.
+* Let site owners disable RSVPs per event and configure which contact fields are shown and required.
+* Improve recurrence administration and iframe editor styling.
+* Add plugin license metadata, translator context, and RFC-aware calendar output annotations.
+
+= 0.2.9 =
+* Limit the RSVP enabled default to its integer meta field so saved event metadata continues loading in the editor.
+
+= 0.2.8 =
+* Keep RSVPs enabled by default for existing and new events, including in the editor sidebar.
+
+= 0.2.7 =
+* Allow site owners to disable RSVPs per event while preserving the event details and calendar link.
+* Add site-wide RSVP field defaults and per-event overrides for showing and requiring name, email, and telephone.
+* Validate submissions against each event's configured fields and avoid storing values for hidden fields.
+
+= 0.2.6 =
+* Prevent automatic event details from duplicating an inserted details and RSVP block.
+* Load event display styles inside the block editor content iframe.
+
+= 0.2.5 =
+* Load event styles in the block editor iframe for a styled calendar and listing preview.
+
+= 0.2.4 =
+* Capitalize the full Grid and List Switcher label in the block editor.
+
+= 0.2.3 =
+* Simplify event displays to one theme-aware Cards style and capitalize the Grid and List labels.
+
+= 0.2.2 =
+* Prevent recursive save hooks when changes are applied to future series occurrences.
+
+= 0.2.1 =
+* Improve iframe editor compatibility and event block controls.
+
+= 0.2.0 =
+* Add event editor sidebar, reusable block patterns, and an event details block.
+* Add grid/list controls and accessible event summary dialogs in the month calendar.
+* Group recurring posts in admin and protect series generation from recursive save hooks.
 
 = 0.1.0 =
 * Initial release.
