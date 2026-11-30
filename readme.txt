@@ -33,6 +33,8 @@ Only fields enabled for an event are collected. RSVP name, email, telephone, gue
 * Replace recurring event and event archive meta queries with category-scoped metadata filtering.
 * Cache custom RSVP table reads and prepare table identifiers with WordPress's identifier placeholder.
 * Use WordPress nonce verification for RSVP submission and sanitize event settings before field validation.
+* Generate recurring occurrences from the original series master so titles do not accumulate occurrence dates or duplicate-looking entries.
+* Keep monthly occurrences anchored to the original day, including at month ends.
 
 = 0.3.0 =
 * Fix the RSVP admin event selector and status-update redirect so the page loads without a conflicting post type query.
