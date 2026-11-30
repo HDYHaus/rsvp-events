@@ -366,7 +366,9 @@ final class RSVPE_Plugin {
 		<p class="description"><?php esc_html_e( 'These choices apply when Customize fields for this event is checked. Otherwise the site-wide defaults are used.', 'rsvp-events' ); ?></p>
 		<label><span><input type="checkbox" name="rsvpe[fields_custom]" value="1" <?php checked( $fields['fields_custom'] ); ?>> <?php esc_html_e( 'Customize fields for this event', 'rsvp-events' ); ?></span></label>
 		<?php foreach ( array( 'name' => __( 'Name', 'rsvp-events' ), 'email' => __( 'Email', 'rsvp-events' ), 'phone' => __( 'Telephone', 'rsvp-events' ) ) as $field => $label ) : ?>
+		<?php /* translators: %s: RSVP field label (Name, Email, or Telephone). */ ?>
 		<label><span><input type="checkbox" name="rsvpe[show_<?php echo esc_attr( $field ); ?>]" value="1" <?php checked( $fields['show_' . $field] ); ?>> <?php echo esc_html( sprintf( __( 'Ask for %s', 'rsvp-events' ), $label ) ); ?></span></label>
+		<?php /* translators: %s: RSVP field label (Name, Email, or Telephone). */ ?>
 		<label><span><input type="checkbox" name="rsvpe[require_<?php echo esc_attr( $field ); ?>]" value="1" <?php checked( $fields['require_' . $field] ); ?>> <?php echo esc_html( sprintf( __( 'Require %s', 'rsvp-events' ), $label ) ); ?></span></label>
 		<?php endforeach; ?>
 		</fieldset>
@@ -599,6 +601,7 @@ final class RSVPE_Plugin {
 		$owner = $owner ?: $post_id;
 		$title = get_the_title( $owner );
 		$url = add_query_arg( array( 'post_type' => 'post', 'rsvpe_series' => rawurlencode( $series ) ), admin_url( 'edit.php' ) );
+		/* translators: %s: The title of the recurring event series. */
 		echo '<a href="' . esc_url( $url ) . '">' . esc_html( $title ? sprintf( __( 'View series: %s', 'rsvp-events' ), $title ) : __( 'View series', 'rsvp-events' ) ) . '</a>';
 	}
 
@@ -783,6 +786,7 @@ final class RSVPE_Plugin {
 		}
 		$max = max( 1, (int) get_post_meta( $event_id, '_rsvpe_max_guests', true ) );
 		if ( $guests > $max ) {
+			/* translators: %d: Maximum number of guests allowed per RSVP. */
 			$this->redirect_message( $event_id, sprintf( __( 'You can reserve up to %d guests per RSVP.', 'rsvp-events' ), $max ) );
 		}
 		$existing = $this->find_rsvp( $event_id, get_current_user_id(), $email );
@@ -814,7 +818,11 @@ final class RSVPE_Plugin {
 			$this->send_confirmation( $event_id, $email, $name, $guests, $status );
 		}
 		if ( $settings['notify_admin'] ) {
-			wp_mail( get_option( 'admin_email' ), sprintf( __( 'New RSVP: %s', 'rsvp-events' ), get_the_title( $event_id ) ), sprintf( __( '%1$s has submitted an RSVP for %2$s (%3$d guests, status: %4$s).', 'rsvp-events' ), $name ?: __( 'A guest', 'rsvp-events' ), get_the_title( $event_id ), $guests, $status ) );
+			/* translators: %s: The title of the event. */
+			$admin_subject = sprintf( __( 'New RSVP: %s', 'rsvp-events' ), get_the_title( $event_id ) );
+			/* translators: 1: Guest name. 2: Event title. 3: Guest count. 4: RSVP status. */
+			$admin_message = sprintf( __( '%1$s has submitted an RSVP for %2$s (%3$d guests, status: %4$s).', 'rsvp-events' ), $name ?: __( 'A guest', 'rsvp-events' ), get_the_title( $event_id ), $guests, $status );
+			wp_mail( get_option( 'admin_email' ), $admin_subject, $admin_message );
 		}
 		$this->redirect_message( $event_id, 'pending' === $status ? __( 'Your RSVP has been received and is awaiting confirmation.', 'rsvp-events' ) : __( 'Your RSVP is confirmed. You can add the event to your calendar below.', 'rsvp-events' ) );
 	}
@@ -848,7 +856,9 @@ final class RSVPE_Plugin {
 	private function send_confirmation( $event_id, $email, $name, $guests, $status ) {
 		$start = get_post_meta( $event_id, '_rsvpe_start', true );
 		$calendar = admin_url( 'admin-post.php?action=rsvpe_calendar&event=' . $event_id );
+		/* translators: %s: The title of the event. */
 		$subject = sprintf( __( 'RSVP received: %s', 'rsvp-events' ), get_the_title( $event_id ) );
+		/* translators: 1: Guest name. 2: Event title. 3: Guest count. 4: RSVP status. 5: Event date and time. 6: Calendar download URL. 7: Event page URL. */
 		$message = sprintf( __( 'Hello %1$s,\n\nYour RSVP for %2$s has been recorded for %3$d guest(s). Status: %4$s.\n\nEvent date: %5$s\nAdd to calendar: %6$s\n\n%7$s', 'rsvp-events' ), $name, get_the_title( $event_id ), $guests, $status, wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ), $calendar, get_permalink( $event_id ) );
 		wp_mail( $email, $subject, $message );
 	}
@@ -862,16 +872,17 @@ final class RSVPE_Plugin {
 		$end = get_post_meta( $id, '_rsvpe_end', true );
 		if ( ! $end ) { $end = gmdate( 'Y-m-d H:i:s', strtotime( $start . ' UTC' ) + HOUR_IN_SECONDS ); }
 		$escape = function( $value ) { return str_replace( array( "\\", ";", ",", "\n" ), array( "\\\\", "\\;", "\\,", "\\n" ), $value ); };
+		// This is RFC 5545 text/calendar output, not HTML; the event fields use iCalendar escaping below.
 		header( 'Content-Type: text/calendar; charset=utf-8' );
 		header( 'Content-Disposition: attachment; filename="event-' . $id . '.ics"' );
 		echo "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//RSVP Events//EN\r\nBEGIN:VEVENT\r\n";
 		echo 'UID:' . esc_html( $id . '@' . wp_parse_url( home_url(), PHP_URL_HOST ) ) . "\r\n";
-		echo 'DTSTAMP:' . gmdate( 'Ymd\THis\Z' ) . "\r\n";
-		echo 'DTSTART:' . gmdate( 'Ymd\THis\Z', strtotime( $start . ' UTC' ) ) . "\r\n";
-		echo 'DTEND:' . gmdate( 'Ymd\THis\Z', strtotime( $end . ' UTC' ) ) . "\r\n";
-		echo 'SUMMARY:' . $escape( get_the_title( $id ) ) . "\r\n";
-		echo 'DESCRIPTION:' . $escape( wp_strip_all_tags( get_permalink( $id ) ) ) . "\r\n";
-		echo 'LOCATION:' . $escape( get_post_meta( $id, '_rsvpe_venue', true ) ) . "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+		echo 'DTSTAMP:' . gmdate( 'Ymd\THis\Z' ) . "\r\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Plain-text iCalendar date value.
+		echo 'DTSTART:' . gmdate( 'Ymd\THis\Z', strtotime( $start . ' UTC' ) ) . "\r\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Plain-text iCalendar date value.
+		echo 'DTEND:' . gmdate( 'Ymd\THis\Z', strtotime( $end . ' UTC' ) ) . "\r\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Plain-text iCalendar date value.
+		echo 'SUMMARY:' . $escape( get_the_title( $id ) ) . "\r\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Event title is escaped for RFC 5545 text/calendar.
+		echo 'DESCRIPTION:' . $escape( wp_strip_all_tags( get_permalink( $id ) ) ) . "\r\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- URL is escaped for RFC 5545 text/calendar.
+		echo 'LOCATION:' . $escape( get_post_meta( $id, '_rsvpe_venue', true ) ) . "\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Venue is escaped for RFC 5545 text/calendar.
 		exit;
 	}
 
