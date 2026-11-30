@@ -396,8 +396,8 @@ final class RSVPE_Plugin {
 		$start = sanitize_text_field( $data['start'] ?? '' );
 		$end   = sanitize_text_field( $data['end'] ?? '' );
 		if ( $start ) {
-			$this->set_meta( $post_id, '_rsvpe_start', $this->local_to_mysql( $start ) );
-			$this->set_meta( $post_id, '_rsvpe_end', $end ? $this->local_to_mysql( $end ) : '' );
+			$this->set_meta( $post_id, '_rsvpe_start', $this->local_to_mysql( $start, $post_id ) );
+			$this->set_meta( $post_id, '_rsvpe_end', $end ? $this->local_to_mysql( $end, $post_id ) : '' );
 			$this->set_meta( $post_id, '_rsvpe_venue', sanitize_text_field( $data['venue'] ?? '' ) );
 			$this->set_meta( $post_id, '_rsvpe_capacity', absint( $data['capacity'] ?? 0 ) );
 			$this->set_meta( $post_id, '_rsvpe_max_guests', max( 1, absint( $data['max_guests'] ?? 1 ) ) );
@@ -456,6 +456,33 @@ final class RSVPE_Plugin {
 		update_post_meta( $id, $key, $value );
 	}
 
+	/**
+	 * Write privacy-safe diagnostics when WordPress debug logging is enabled.
+	 *
+	 * @param string $message Diagnostic message without RSVP personal data.
+	 * @return void
+	 */
+	private static function log_error( $message ) {
+		if ( ! defined( 'WP_DEBUG' ) || ! WP_DEBUG || ! defined( 'WP_DEBUG_LOG' ) || ! WP_DEBUG_LOG ) {
+			return;
+		}
+		// phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Intentional opt-in diagnostics; messages exclude RSVP personal data and are gated by WP_DEBUG_LOG.
+		error_log( '[RSVP Events] ' . sanitize_text_field( $message ) );
+	}
+
+	/**
+	 * Log failed RSVP table writes without guest-submitted fields.
+	 *
+	 * @param string $operation Failed operation.
+	 * @param int    $event_id  Event post ID.
+	 * @return void
+	 */
+	private static function log_database_error( $operation, $event_id ) {
+		global $wpdb;
+		$error = sanitize_text_field( $wpdb->last_error );
+		self::log_error( sprintf( '%1$s failed for event %2$d. Database error: %3$s', $operation, absint( $event_id ), $error ?: 'No database error details were provided.' ) );
+	}
+
 	private function datetime_local( $mysql ) {
 		if ( ! $mysql ) {
 			return '';
@@ -464,11 +491,12 @@ final class RSVPE_Plugin {
 		return $ts ? str_replace( ' ', 'T', $ts ) : '';
 	}
 
-	private function local_to_mysql( $value ) {
+	private function local_to_mysql( $value, $event_id = 0 ) {
 		try {
 			$date = new DateTimeImmutable( str_replace( 'T', ' ', $value ), wp_timezone() );
 			return $date->setTimezone( new DateTimeZone( 'UTC' ) )->format( 'Y-m-d H:i:s' );
 		} catch ( Exception $exception ) {
+			self::log_error( sprintf( 'Event date/time conversion failed for event %1$d (%2$s).', absint( $event_id ), get_class( $exception ) ) );
 			return '';
 		}
 	}
@@ -526,9 +554,14 @@ final class RSVPE_Plugin {
 				'post_content' => $source_post->post_content, 'post_excerpt' => $source_post->post_excerpt,
 				'post_author' => $source_post->post_author, 'post_category' => wp_get_post_categories( $source_id ),
 				'meta_input' => array( '_rsvpe_series' => $series, '_rsvpe_series_owner' => $source_id, '_rsvpe_occurrence' => gmdate( 'Y-m-d H:i:s', $timestamp ) ),
-				) );
+				), true );
 			} finally {
 				self::$syncing_series = false;
+			}
+			if ( is_wp_error( $id ) ) {
+				self::log_error( sprintf( 'Recurring occurrence creation failed for event %1$d (%2$s).', absint( $source_id ), sanitize_key( $id->get_error_code() ) ) );
+			} elseif ( ! $id ) {
+				self::log_error( sprintf( 'Recurring occurrence creation returned no post ID for event %d.', absint( $source_id ) ) );
 			}
 			if ( $id && ! is_wp_error( $id ) ) {
 				$this->copy_event_fields( $source_id, $id );
@@ -923,24 +956,32 @@ final class RSVPE_Plugin {
 		$table = $wpdb->prefix . self::TABLE_SUFFIX;
 		if ( $existing ) {
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Writes use the plugin's custom table; related read caches are invalidated below.
-			$wpdb->update( $table, $row, array( 'id' => $existing->id ) );
+			$write_result = $wpdb->update( $table, $row, array( 'id' => $existing->id ) );
 			$rsvp_id = (int) $existing->id;
 		} else {
 			$row['created_at'] = $now;
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Writes use the plugin's custom table; related read caches are invalidated below.
-			$wpdb->insert( $table, $row );
+			$write_result = $wpdb->insert( $table, $row );
 			$rsvp_id = (int) $wpdb->insert_id;
+		}
+		if ( false === $write_result ) {
+			self::log_database_error( $existing ? 'Updating an RSVP' : 'Creating an RSVP', $event_id );
+			$this->redirect_message( $event_id, __( 'We could not save your RSVP. Please try again later.', 'rsvp-events' ) );
 		}
 		$this->invalidate_rsvp_cache( $event_id );
 		if ( $settings['email'] && $email ) {
-			$this->send_confirmation( $event_id, $email, $name, $guests, $status );
+			if ( ! $this->send_confirmation( $event_id, $email, $name, $guests, $status ) ) {
+				self::log_error( sprintf( 'Guest confirmation email delivery failed for event %d.', absint( $event_id ) ) );
+			}
 		}
 		if ( $settings['notify_admin'] ) {
 			/* translators: %s: The title of the event. */
 			$admin_subject = sprintf( __( 'New RSVP: %s', 'rsvp-events' ), get_the_title( $event_id ) );
 			/* translators: 1: Guest name. 2: Event title. 3: Guest count. 4: RSVP status. */
 			$admin_message = sprintf( __( '%1$s has submitted an RSVP for %2$s (%3$d guests, status: %4$s).', 'rsvp-events' ), $name ?: __( 'A guest', 'rsvp-events' ), get_the_title( $event_id ), $guests, $status );
-			wp_mail( get_option( 'admin_email' ), $admin_subject, $admin_message );
+			if ( ! wp_mail( get_option( 'admin_email' ), $admin_subject, $admin_message ) ) {
+				self::log_error( sprintf( 'Admin notification email delivery failed for event %d.', absint( $event_id ) ) );
+			}
 		}
 		$this->redirect_message( $event_id, 'pending' === $status ? __( 'Your RSVP has been received and is awaiting confirmation.', 'rsvp-events' ) : __( 'Your RSVP is confirmed.', 'rsvp-events' ) );
 	}
@@ -1025,7 +1066,7 @@ final class RSVPE_Plugin {
 		$subject = sprintf( __( 'RSVP received: %s', 'rsvp-events' ), get_the_title( $event_id ) );
 		/* translators: 1: Guest name. 2: Event title. 3: Guest count. 4: RSVP status. 5: Event date and time. 6: Calendar download URL. 7: Event page URL. */
 		$message = sprintf( __( 'Hello %1$s,\n\nYour RSVP for %2$s has been recorded for %3$d guest(s). Status: %4$s.\n\nEvent date: %5$s\nAdd to calendar: %6$s\n\n%7$s', 'rsvp-events' ), $name, get_the_title( $event_id ), $guests, $status, wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ), $calendar, get_permalink( $event_id ) );
-		wp_mail( $email, $subject, $message );
+		return wp_mail( $email, $subject, $message );
 	}
 
 	public function download_ics() {
@@ -1153,7 +1194,8 @@ final class RSVPE_Plugin {
 		$payment = in_array( $payment_input, array( 'unpaid', 'paid', 'not_required' ), true ) ? $payment_input : 'unpaid';
 		global $wpdb;
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Writes use the plugin's custom table; related read caches are invalidated below.
-		$wpdb->update( $wpdb->prefix . self::TABLE_SUFFIX, array( 'status' => $status, 'payment_status' => $payment, 'updated_at' => current_time( 'mysql', true ) ), array( 'id' => $id, 'event_id' => $event_id ) );
+		$write_result = $wpdb->update( $wpdb->prefix . self::TABLE_SUFFIX, array( 'status' => $status, 'payment_status' => $payment, 'updated_at' => current_time( 'mysql', true ) ), array( 'id' => $id, 'event_id' => $event_id ) );
+		if ( false === $write_result ) { self::log_database_error( 'Updating RSVP status', $event_id ); }
 		$this->invalidate_rsvp_cache( $event_id );
 		wp_safe_redirect( add_query_arg( array( 'page' => 'rsvpe-rsvps', 'event' => $event_id ), admin_url( 'admin.php' ) ) );
 		exit;
@@ -1163,7 +1205,8 @@ final class RSVPE_Plugin {
 		if ( 'post' !== get_post_type( $post_id ) || ! get_post_meta( $post_id, '_rsvpe_start', true ) ) { return; }
 		global $wpdb;
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This deletes plugin-owned custom table records; related read caches are invalidated below.
-		$wpdb->delete( $wpdb->prefix . self::TABLE_SUFFIX, array( 'event_id' => $post_id ) );
+		$delete_result = $wpdb->delete( $wpdb->prefix . self::TABLE_SUFFIX, array( 'event_id' => $post_id ) );
+		if ( false === $delete_result ) { self::log_database_error( 'Deleting event RSVPs', $post_id ); }
 		$this->invalidate_rsvp_cache( $post_id );
 	}
 }
