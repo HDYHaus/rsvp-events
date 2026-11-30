@@ -1111,7 +1111,7 @@ final class RSVPE_Plugin {
 		?></p>
 		<table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Event', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Date', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Status', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Manage', 'rsvp-events' ); ?></th></tr></thead><tbody>
 		<?php foreach ( $page_events as $event ) : $start = get_post_meta( $event->ID, '_rsvpe_start', true ); $view_url = add_query_arg( array( 'page' => 'rsvpe-rsvps', 'event' => $event->ID, 'event_search' => $event_search, 'event_period' => $event_period, 'event_page' => $event_page ), admin_url( 'admin.php' ) ); ?>
-		<tr><td><strong><?php echo esc_html( get_the_title( $event->ID ) ); ?></strong></td><td><?php echo $start ? esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ) ) : esc_html__( 'Date not set', 'rsvp-events' ); ?></td><td><?php echo esc_html( ucfirst( $event->post_status ) ); ?></td><td><a class="button<?php echo ( (int) $event->ID === $event_id ) ? ' button-primary' : ''; ?>" href="<?php echo esc_url( $view_url ); ?>"><?php esc_html_e( 'View RSVPs', 'rsvp-events' ); ?></a></td></tr>
+		<tr><td><strong><?php echo esc_html( get_the_title( $event->ID ) ); ?></strong></td><td><?php echo $start ? esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ) ) : esc_html__( 'Date not set', 'rsvp-events' ); ?></td><td><?php echo esc_html( ucfirst( $event->post_status ) ); ?></td><td><a class="button<?php echo ( (int) $event->ID === $event_id ) ? ' button-primary' : ''; ?>" href="<?php echo esc_url( $view_url . '#rsvpe-rsvp-records' ); ?>"><?php esc_html_e( 'View RSVPs', 'rsvp-events' ); ?></a></td></tr>
 		<?php endforeach; ?></tbody></table>
 		<?php if ( $total_pages > 1 ) : $pagination_args = array( 'page' => 'rsvpe-rsvps', 'event_search' => $event_search, 'event_period' => $event_period ); if ( $event_id ) { $pagination_args['event'] = $event_id; } ?>
 		<div class="tablenav"><div class="tablenav-pages"><span class="displaying-num"><?php
@@ -1121,7 +1121,7 @@ final class RSVPE_Plugin {
 		<?php if ( $event_page > 1 ) : ?><a class="button" href="<?php echo esc_url( add_query_arg( array_merge( $pagination_args, array( 'event_page' => $event_page - 1 ) ), admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Previous', 'rsvp-events' ); ?></a><?php endif; ?>
 		<?php if ( $event_page < $total_pages ) : ?><a class="button" href="<?php echo esc_url( add_query_arg( array_merge( $pagination_args, array( 'event_page' => $event_page + 1 ) ), admin_url( 'admin.php' ) ) ); ?>"><?php esc_html_e( 'Next', 'rsvp-events' ); ?></a><?php endif; ?></div></div>
 		<?php endif; endif; ?>
-		<?php if ( $event_id && isset( $event_map[ $event_id ] ) ) : ?><h2><?php
+		<?php if ( $event_id && isset( $event_map[ $event_id ] ) ) : ?><h2 id="rsvpe-rsvp-records"><?php
 		/* translators: %s: Title of the event whose RSVP records are displayed. */
 		printf( esc_html__( 'RSVPs for %s', 'rsvp-events' ), esc_html( get_the_title( $event_id ) ) );
 		?></h2><?php if ( ! $rows ) : ?><p><?php esc_html_e( 'No RSVPs for this event yet.', 'rsvp-events' ); ?></p><?php else : ?>
