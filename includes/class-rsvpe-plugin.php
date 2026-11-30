@@ -465,6 +465,19 @@ final class RSVPE_Plugin {
 	}
 
 	private function sync_series( $source_id, $source_post, $frequency, $until ) {
+		// Occurrences can pass through the same save hooks as the series master.
+		// Always generate from the master so a date suffix never becomes part of
+		// the next occurrence's title or date calculations.
+		$owner_id = absint( get_post_meta( $source_id, '_rsvpe_series_owner', true ) );
+		if ( $owner_id ) {
+			$source_id   = $owner_id;
+			$source_post = get_post( $owner_id );
+			if ( ! $source_post ) {
+				return;
+			}
+			$frequency = get_post_meta( $source_id, '_rsvpe_recurrence', true );
+			$until     = get_post_meta( $source_id, '_rsvpe_until', true );
+		}
 		$start = get_post_meta( $source_id, '_rsvpe_start', true );
 		if ( ! $start ) {
 			return;
@@ -480,7 +493,7 @@ final class RSVPE_Plugin {
 		}
 		$timestamp = $start_ts;
 		for ( $i = 0; $i < 120; $i++ ) {
-			$timestamp = strtotime( 'weekly' === $frequency ? '+1 week' : '+1 month', $timestamp );
+			$timestamp = $this->recurrence_timestamp( $start_ts, $i + 1, $frequency );
 			if ( ! $timestamp || $timestamp > $limit ) {
 				break;
 			}
@@ -513,6 +526,22 @@ final class RSVPE_Plugin {
 				update_post_meta( $id, '_rsvpe_occurrence', gmdate( 'Y-m-d H:i:s', $timestamp ) );
 			}
 		}
+	}
+
+	private function recurrence_timestamp( $start_timestamp, $occurrence_number, $frequency ) {
+		$start = ( new DateTimeImmutable( '@' . $start_timestamp ) )->setTimezone( new DateTimeZone( 'UTC' ) );
+		if ( 'weekly' === $frequency ) {
+			return $start->modify( '+' . absint( $occurrence_number ) . ' weeks' )->getTimestamp();
+		}
+
+		// Calculate each monthly date from the original anchor. This keeps a
+		// January 31 series on the last day of each month without drifting into
+		// March or permanently changing its day after February.
+		$month = $start->modify( 'first day of this month' )->modify( '+' . absint( $occurrence_number ) . ' months' );
+		$day   = min( (int) $start->format( 'j' ), (int) $month->format( 't' ) );
+		return $month->setDate( (int) $month->format( 'Y' ), (int) $month->format( 'n' ), $day )
+			->setTime( (int) $start->format( 'H' ), (int) $start->format( 'i' ), (int) $start->format( 's' ) )
+			->getTimestamp();
 	}
 
 	private function sync_future_occurrences( $edited_id, $edited_post ) {
