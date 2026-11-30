@@ -156,6 +156,7 @@ final class RSVPE_Plugin {
 		if ( ! $screen || 'post' !== $screen->post_type ) {
 			return;
 		}
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only editor context; no form data is processed.
 		$post_id = isset( $_GET['post'] ) ? absint( $_GET['post'] ) : 0;
 		$owner_id = $post_id ? absint( get_post_meta( $post_id, '_rsvpe_series_owner', true ) ) : 0;
 		$series_id = $owner_id ?: $post_id;
@@ -383,7 +384,7 @@ final class RSVPE_Plugin {
 		if ( self::$syncing_series || empty( $_POST['rsvpe_nonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['rsvpe_nonce'] ) ), 'rsvpe_save_event' ) || wp_is_post_revision( $post_id ) || ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) || ! current_user_can( 'edit_post', $post_id ) ) {
 			return;
 		}
-		$data  = isset( $_POST['rsvpe'] ) && is_array( $_POST['rsvpe'] ) ? wp_unslash( $_POST['rsvpe'] ) : array();
+		$data  = isset( $_POST['rsvpe'] ) && is_array( $_POST['rsvpe'] ) ? map_deep( wp_unslash( $_POST['rsvpe'] ), 'sanitize_text_field' ) : array();
 		$start = sanitize_text_field( $data['start'] ?? '' );
 		$end   = sanitize_text_field( $data['end'] ?? '' );
 		if ( $start ) {
@@ -479,14 +480,15 @@ final class RSVPE_Plugin {
 			update_post_meta( $source_id, '_rsvpe_series', $series );
 		}
 		$timestamp = $start_ts;
+		$existing_occurrences = $this->get_series_occurrences( $series );
 		for ( $i = 0; $i < 120; $i++ ) {
 			$timestamp = strtotime( 'weekly' === $frequency ? '+1 week' : '+1 month', $timestamp );
 			if ( ! $timestamp || $timestamp > $limit ) {
 				break;
 			}
-			$existing = get_posts( array( 'post_type' => 'post', 'post_status' => array( 'publish', 'future', 'draft', 'pending' ), 'fields' => 'ids', 'posts_per_page' => 1, 'meta_key' => '_rsvpe_series', 'meta_value' => $series, 'meta_query' => array( array( 'key' => '_rsvpe_occurrence', 'value' => gmdate( 'Y-m-d H:i:s', $timestamp ), 'compare' => '=' ) ) ) );
-			if ( $existing ) {
-				$id = (int) $existing[0];
+			$occurrence = gmdate( 'Y-m-d H:i:s', $timestamp );
+			if ( isset( $existing_occurrences[ $occurrence ] ) ) {
+				$id = (int) $existing_occurrences[ $occurrence ];
 				if ( $timestamp > current_time( 'timestamp' ) ) {
 					$this->copy_event_fields( $source_id, $id );
 				}
@@ -511,8 +513,51 @@ final class RSVPE_Plugin {
 				update_post_meta( $id, '_rsvpe_series', $series );
 				update_post_meta( $id, '_rsvpe_series_owner', $source_id );
 				update_post_meta( $id, '_rsvpe_occurrence', gmdate( 'Y-m-d H:i:s', $timestamp ) );
+				$existing_occurrences[ $occurrence ] = (int) $id;
 			}
 		}
+	}
+
+	/**
+	 * Find existing occurrences for a series using the event category and primed post metadata.
+	 *
+	 * This scans only event posts once per generation run instead of issuing a postmeta join for
+	 * every occurrence date.
+	 *
+	 * @param string $series Series UUID.
+	 * @return array<string,int> Occurrence date mapped to post ID.
+	 */
+	private function get_series_occurrences( $series ) {
+		$occurrences = array();
+		foreach ( $this->get_event_posts( array( 'publish', 'future', 'draft', 'pending' ) ) as $event ) {
+			if ( $series === get_post_meta( $event->ID, '_rsvpe_series', true ) ) {
+				$occurrence = get_post_meta( $event->ID, '_rsvpe_occurrence', true );
+				if ( $occurrence ) {
+					$occurrences[ $occurrence ] = (int) $event->ID;
+				}
+			}
+		}
+		return $occurrences;
+	}
+
+	/**
+	 * Get posts in the Events category with post metadata primed in one batch.
+	 *
+	 * @param string|array $post_status Post status or statuses.
+	 * @return WP_Post[]
+	 */
+	private function get_event_posts( $post_status = 'publish' ) {
+		return get_posts( array(
+			'post_type'              => 'post',
+			'post_status'            => $post_status,
+			'posts_per_page'         => -1,
+			'category_name'          => self::CATEGORY_SLUG,
+			'orderby'                => 'ID',
+			'order'                  => 'ASC',
+			'no_found_rows'          => true,
+			'update_post_meta_cache' => true,
+			'update_post_term_cache' => false,
+		) );
 	}
 
 	private function sync_future_occurrences( $edited_id, $edited_post ) {
@@ -522,11 +567,11 @@ final class RSVPE_Plugin {
 		$cutoff = strtotime( $start . ' UTC' );
 		$source_end = get_post_meta( $edited_id, '_rsvpe_end', true );
 		$duration = $source_end ? max( 0, strtotime( $source_end . ' UTC' ) - $cutoff ) : 0;
-		$posts = get_posts( array( 'post_type' => 'post', 'post_status' => array( 'publish', 'future', 'draft', 'pending' ), 'posts_per_page' => -1, 'meta_key' => '_rsvpe_series', 'meta_value' => $series ) );
+		$posts = $this->get_event_posts( array( 'publish', 'future', 'draft', 'pending' ) );
 		$owner_id = absint( get_post_meta( $edited_id, '_rsvpe_series_owner', true ) ) ?: $edited_id;
 		$base_title = get_the_title( $owner_id );
 		foreach ( $posts as $future ) {
-			if ( $future->ID === $edited_id ) { continue; }
+			if ( $future->ID === $edited_id || $series !== get_post_meta( $future->ID, '_rsvpe_series', true ) ) { continue; }
 			$occurrence = get_post_meta( $future->ID, '_rsvpe_occurrence', true );
 			if ( ! $occurrence || strtotime( $occurrence . ' UTC' ) <= $cutoff ) { continue; }
 			$future_start = new DateTimeImmutable( $occurrence, new DateTimeZone( 'UTC' ) );
@@ -566,18 +611,27 @@ final class RSVPE_Plugin {
 	}
 
 	public function event_category_order( $query ) {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only admin list filter.
 		if ( is_admin() && $query->is_main_query() && 'post' === $query->get( 'post_type' ) && ! empty( $_GET['rsvpe_series'] ) ) {
+			// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only admin list filter.
 			$series = sanitize_text_field( wp_unslash( $_GET['rsvpe_series'] ) );
-			$meta_query = (array) $query->get( 'meta_query' );
-			$meta_query[] = array( 'key' => '_rsvpe_series', 'value' => $series, 'compare' => '=' );
-			$query->set( 'meta_query', $meta_query );
+			$series_ids = array();
+			foreach ( $this->get_event_posts( array( 'publish', 'future', 'draft', 'pending' ) ) as $event ) {
+				if ( $series === get_post_meta( $event->ID, '_rsvpe_series', true ) ) {
+					$series_ids[] = (int) $event->ID;
+				}
+			}
+			$query->set( 'post__in', $series_ids ? $series_ids : array( 0 ) );
 			return;
 		}
 		if ( ! is_admin() && $query->is_main_query() && $query->is_category( self::CATEGORY_SLUG ) && ! $query->get( 'orderby' ) ) {
-			$query->set( 'meta_key', '_rsvpe_start' );
-			$query->set( 'orderby', 'meta_value' );
+			$events = $this->get_event_posts();
+			usort( $events, function( $left, $right ) {
+				return strcmp( get_post_meta( $left->ID, '_rsvpe_start', true ), get_post_meta( $right->ID, '_rsvpe_start', true ) );
+			} );
+			$query->set( 'post__in', $events ? wp_list_pluck( $events, 'ID' ) : array( 0 ) );
+			$query->set( 'orderby', 'post__in' );
 			$query->set( 'order', 'ASC' );
-			$query->set( 'meta_query', array( array( 'key' => '_rsvpe_start', 'compare' => 'EXISTS' ) ) );
 		}
 	}
 
@@ -620,17 +674,24 @@ final class RSVPE_Plugin {
 		$attributes = shortcode_atts( array( 'view' => 'grid', 'template' => '' ), $attributes, 'rsvp_events' );
 		$view       = in_array( $attributes['view'], array( 'calendar', 'grid', 'list' ), true ) ? $attributes['view'] : 'grid';
 		$template   = 'cards';
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only calendar month selector.
 		$month      = isset( $_GET['rsvpe_month'] ) ? sanitize_text_field( wp_unslash( $_GET['rsvpe_month'] ) ) : current_time( 'Y-m' );
 		if ( ! preg_match( '/^\d{4}-\d{2}$/', $month ) ) {
 			$month = current_time( 'Y-m' );
 		}
 		$from       = 'calendar' === $view ? $month . '-01 00:00:00' : current_time( 'mysql', true );
 		$to         = 'calendar' === $view ? gmdate( 'Y-m-t 23:59:59', strtotime( $from ) ) : gmdate( 'Y-m-d H:i:s', strtotime( '+12 months', strtotime( $from . ' UTC' ) ) );
-		$events     = get_posts( array(
-			'post_type' => 'post', 'post_status' => 'publish', 'posts_per_page' => 100,
-			'category_name' => self::CATEGORY_SLUG, 'meta_key' => '_rsvpe_start', 'orderby' => 'meta_value', 'order' => 'ASC',
-			'meta_query' => array( array( 'key' => '_rsvpe_start', 'value' => array( $from, $to ), 'compare' => 'BETWEEN', 'type' => 'DATETIME' ) ),
-		) );
+		$events = array();
+		foreach ( $this->get_event_posts() as $event ) {
+			$start = get_post_meta( $event->ID, '_rsvpe_start', true );
+			if ( $start && $start >= $from && $start <= $to ) {
+				$events[] = $event;
+			}
+		}
+		usort( $events, function( $left, $right ) {
+			return strcmp( get_post_meta( $left->ID, '_rsvpe_start', true ), get_post_meta( $right->ID, '_rsvpe_start', true ) );
+		} );
+		$events = array_slice( $events, 0, 100 );
 		if ( 'calendar' === $view ) {
 			return $this->calendar_view( $events, $month );
 		}
@@ -739,6 +800,7 @@ final class RSVPE_Plugin {
 		$email = $existing ? $existing->email : ( $user->exists() ? $user->user_email : '' );
 		$phone = $existing ? $existing->phone : '';
 		$guests = $existing ? (int) $existing->guests : 1;
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only notice text from a safe redirect.
 		$notice = isset( $_GET['rsvpe_message'] ) ? sanitize_text_field( wp_unslash( $_GET['rsvpe_message'] ) ) : '';
 		$html = '<div class="rsvpe-form-wrap"><h2>' . esc_html__( 'RSVP', 'rsvp-events' ) . '</h2>';
 		if ( $notice ) { $html .= '<p class="rsvpe-notice" role="status">' . esc_html( $notice ) . '</p>'; }
@@ -766,9 +828,11 @@ final class RSVPE_Plugin {
 	}
 
 	public function submit_rsvp() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Event ID is required to select the event-specific nonce action below.
 		$event_id = absint( $_POST['event_id'] ?? 0 );
-		$event    = get_post( $event_id );
-		if ( ! $event || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ?? '' ) ), 'rsvpe_rsvp_' . $event_id ) || ! get_post_meta( $event_id, '_rsvpe_start', true ) || ! $this->event_rsvp_settings( $event_id )['rsvp_enabled'] ) {
+		check_admin_referer( 'rsvpe_rsvp_' . $event_id );
+		$event = get_post( $event_id );
+		if ( ! $event || ! get_post_meta( $event_id, '_rsvpe_start', true ) || ! $this->event_rsvp_settings( $event_id )['rsvp_enabled'] ) {
 			wp_die( esc_html__( 'This RSVP form has expired. Please return to the event and try again.', 'rsvp-events' ), '', array( 'response' => 400 ) );
 		}
 		$settings = $this->event_rsvp_settings( $event_id );
@@ -814,6 +878,7 @@ final class RSVPE_Plugin {
 			$wpdb->insert( $table, $row );
 			$rsvp_id = (int) $wpdb->insert_id;
 		}
+		$this->invalidate_rsvp_cache( $event_id );
 		if ( $settings['email'] && $email ) {
 			$this->send_confirmation( $event_id, $email, $name, $guests, $status );
 		}
@@ -835,22 +900,69 @@ final class RSVPE_Plugin {
 	private function find_rsvp( $event_id, $user_id, $email ) {
 		global $wpdb;
 		$table = $wpdb->prefix . self::TABLE_SUFFIX;
+		$cache_key = 'find_' . absint( $event_id ) . '_' . md5( absint( $user_id ) . '|' . strtolower( (string) $email ) ) . '_' . $this->rsvp_cache_version( $event_id );
+		$found = false;
+		$cached = wp_cache_get( $cache_key, 'rsvpe', false, $found );
+		if ( $found ) {
+			return $cached;
+		}
+		$row = null;
 		if ( $user_id ) {
-			$row = $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE event_id = %d AND user_id = %d ORDER BY id DESC LIMIT 1", $event_id, $user_id ) );
-			if ( $row ) { return $row; }
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- RSVP records use this plugin's indexed custom table; the result is cached below.
+			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE event_id = %d AND user_id = %d ORDER BY id DESC LIMIT 1', $table, $event_id, $user_id ) );
 		}
-		if ( $email ) {
-			return $wpdb->get_row( $wpdb->prepare( "SELECT * FROM {$table} WHERE event_id = %d AND email = %s ORDER BY id DESC LIMIT 1", $event_id, $email ) );
+		if ( ! $row && $email ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- RSVP records use this plugin's indexed custom table; the result is cached below.
+			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE event_id = %d AND email = %s ORDER BY id DESC LIMIT 1', $table, $event_id, $email ) );
 		}
-		return null;
+		wp_cache_set( $cache_key, $row, 'rsvpe', 5 * MINUTE_IN_SECONDS );
+		return $row;
 	}
 
 	private function guest_count( $event_id, $statuses ) {
 		global $wpdb;
 		$table = $wpdb->prefix . self::TABLE_SUFFIX;
-		$placeholders = implode( ',', array_fill( 0, count( $statuses ), '%s' ) );
-		$args = array_merge( array( $event_id ), $statuses );
-		return (int) $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(SUM(guests),0) FROM {$table} WHERE event_id = %d AND status IN ({$placeholders})", $args ) );
+		$statuses = array_values( array_unique( array_map( 'sanitize_key', (array) $statuses ) ) );
+		if ( ! $statuses ) {
+			return 0;
+		}
+		$statuses = array_slice( $statuses, 0, 2 );
+		if ( 1 === count( $statuses ) ) {
+			$statuses[] = $statuses[0];
+		}
+		$cache_key = 'count_' . absint( $event_id ) . '_' . md5( implode( '|', $statuses ) ) . '_' . $this->rsvp_cache_version( $event_id );
+		$found = false;
+		$cached = wp_cache_get( $cache_key, 'rsvpe', false, $found );
+		if ( $found ) {
+			return (int) $cached;
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Required aggregate over this plugin's indexed custom table; the result is cached below.
+		$count = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COALESCE(SUM(guests),0) FROM %i WHERE event_id = %d AND status IN (%s, %s)', $table, $event_id, $statuses[0], $statuses[1] ) );
+		wp_cache_set( $cache_key, $count, 'rsvpe', 5 * MINUTE_IN_SECONDS );
+		return $count;
+	}
+
+	/**
+	 * Get the current cache version for one event's RSVP data.
+	 *
+	 * @param int $event_id Event post ID.
+	 * @return int
+	 */
+	private function rsvp_cache_version( $event_id ) {
+		$version = wp_cache_get( 'version_' . absint( $event_id ), 'rsvpe' );
+		return false === $version ? 1 : (int) $version;
+	}
+
+	/**
+	 * Invalidate every cached RSVP read for an event after a write.
+	 *
+	 * @param int $event_id Event post ID.
+	 * @return void
+	 */
+	private function invalidate_rsvp_cache( $event_id ) {
+		$event_id = absint( $event_id );
+		$key = 'version_' . $event_id;
+		wp_cache_set( $key, $this->rsvp_cache_version( $event_id ) + 1, 'rsvpe', DAY_IN_SECONDS );
 	}
 
 	private function send_confirmation( $event_id, $email, $name, $guests, $status ) {
@@ -864,6 +976,7 @@ final class RSVPE_Plugin {
 	}
 
 	public function download_ics() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only event identifier for a calendar download.
 		$id = absint( $_GET['event'] ?? 0 );
 		$start = get_post_meta( $id, '_rsvpe_start', true );
 		if ( ! $id || ! $start || 'publish' !== get_post_status( $id ) ) {
@@ -890,10 +1003,24 @@ final class RSVPE_Plugin {
 		if ( ! current_user_can( 'edit_posts' ) ) { return; }
 		global $wpdb;
 		$table = $wpdb->prefix . self::TABLE_SUFFIX;
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only event selector on the RSVP admin page.
 		$event_id = absint( $_GET['event'] ?? 0 );
-		$events = get_posts( array( 'post_type' => 'post', 'post_status' => array( 'publish', 'future', 'draft' ), 'posts_per_page' => -1, 'category_name' => self::CATEGORY_SLUG, 'meta_key' => '_rsvpe_start', 'orderby' => 'meta_value', 'order' => 'ASC' ) );
+		$events = $this->get_event_posts( array( 'publish', 'future', 'draft' ) );
+		usort( $events, function( $left, $right ) {
+			return strcmp( get_post_meta( $left->ID, '_rsvpe_start', true ), get_post_meta( $right->ID, '_rsvpe_start', true ) );
+		} );
 		if ( ! $event_id && $events ) { $event_id = $events[0]->ID; }
-		$rows = $event_id ? $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} WHERE event_id = %d ORDER BY created_at DESC", $event_id ) ) : array();
+		$rows = array();
+		if ( $event_id ) {
+			$cache_key = 'list_' . absint( $event_id ) . '_' . $this->rsvp_cache_version( $event_id );
+			$found = false;
+			$rows = wp_cache_get( $cache_key, 'rsvpe', false, $found );
+			if ( ! $found ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- This custom-table admin listing is cached below.
+				$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE event_id = %d ORDER BY created_at DESC', $table, $event_id ) );
+				wp_cache_set( $cache_key, $rows, 'rsvpe', 5 * MINUTE_IN_SECONDS );
+			}
+		}
 		?>
 		<div class="wrap"><h1><?php esc_html_e( 'Event RSVPs', 'rsvp-events' ); ?></h1>
 		<form method="get"><input type="hidden" name="page" value="rsvpe-rsvps"><label><?php esc_html_e( 'Event', 'rsvp-events' ); ?> <select name="event" onchange="this.form.submit()"><?php foreach ( $events as $event ) : ?><option value="<?php echo esc_attr( $event->ID ); ?>" <?php selected( $event_id, $event->ID ); ?>><?php echo esc_html( get_the_title( $event->ID ) ); ?></option><?php endforeach; ?></select></label></form>
@@ -904,14 +1031,18 @@ final class RSVPE_Plugin {
 	}
 
 	public function update_status() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- RSVP ID is needed to select the nonce action verified immediately below.
 		$id = absint( $_POST['rsvp_id'] ?? 0 );
-		$event_id = absint( $_POST['event_id'] ?? 0 );
 		check_admin_referer( 'rsvpe_status_' . $id );
+		$event_id = absint( $_POST['event_id'] ?? 0 );
 		if ( ! current_user_can( 'edit_post', $event_id ) ) { wp_die( esc_html__( 'You are not allowed to update this RSVP.', 'rsvp-events' ) ); }
-		$status = in_array( $_POST['status'] ?? '', array( 'pending', 'confirmed', 'declined', 'cancelled' ), true ) ? sanitize_key( $_POST['status'] ) : 'pending';
-		$payment = in_array( $_POST['payment'] ?? '', array( 'unpaid', 'paid', 'not_required' ), true ) ? sanitize_key( $_POST['payment'] ) : 'unpaid';
+		$status_input = isset( $_POST['status'] ) ? sanitize_key( wp_unslash( $_POST['status'] ) ) : '';
+		$payment_input = isset( $_POST['payment'] ) ? sanitize_key( wp_unslash( $_POST['payment'] ) ) : '';
+		$status = in_array( $status_input, array( 'pending', 'confirmed', 'declined', 'cancelled' ), true ) ? $status_input : 'pending';
+		$payment = in_array( $payment_input, array( 'unpaid', 'paid', 'not_required' ), true ) ? $payment_input : 'unpaid';
 		global $wpdb;
 		$wpdb->update( $wpdb->prefix . self::TABLE_SUFFIX, array( 'status' => $status, 'payment_status' => $payment, 'updated_at' => current_time( 'mysql', true ) ), array( 'id' => $id, 'event_id' => $event_id ) );
+		$this->invalidate_rsvp_cache( $event_id );
 		wp_safe_redirect( add_query_arg( array( 'page' => 'rsvpe-rsvps', 'event' => $event_id ), admin_url( 'edit.php' ) ) );
 		exit;
 	}
@@ -920,5 +1051,6 @@ final class RSVPE_Plugin {
 		if ( 'post' !== get_post_type( $post_id ) || ! get_post_meta( $post_id, '_rsvpe_start', true ) ) { return; }
 		global $wpdb;
 		$wpdb->delete( $wpdb->prefix . self::TABLE_SUFFIX, array( 'event_id' => $post_id ) );
+		$this->invalidate_rsvp_cache( $post_id );
 	}
 }
