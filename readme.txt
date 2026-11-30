@@ -4,7 +4,7 @@ Tags: events, calendar, rsvp, registration, recurring
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.3.5
+Stable tag: 0.3.6
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -31,15 +31,27 @@ Only fields enabled for an event are collected. RSVP name, email, telephone, gue
 
 When both `WP_DEBUG` and `WP_DEBUG_LOG` are enabled, RSVP Events writes handled date conversion, recurring event creation, RSVP database write, and email delivery failures to the WordPress debug log (usually `wp-content/debug.log`). Entries include the event ID and relevant error details, but do not include guest names, email addresses, telephone numbers, or submitted RSVP fields. WordPress also records uncaught PHP errors when debug logging is enabled. Disable debug logging after troubleshooting on a live site.
 
+== Deployment backup and restore ==
+
+Before updating RSVP Events on a live site, create a host-level full backup that includes the complete WordPress database and the `wp-content` files. Verify that the backup job completed and that both the database and files are included. RSVP records are stored in the site's database table named with the WordPress table prefix followed by `rsvpe_rsvps`; include it in any selective database backup.
+
+To restore, use the host's documented restore process to restore the database and files from the same backup point, then verify the site URL and database connection before allowing visitors back in. Confirm RSVP Events is active, open an event with existing RSVPs, and check that event details and RSVP records are present. Submit and update a disposable RSVP on a staging or development copy, confirm expected notification behavior, and download the event calendar file. Rehearse restoration on a disposable staging copy; never run a restore against production as a test.
+
+See `docs/release-readiness.md` for compatibility and end-to-end verification steps.
+
 == Changelog ==
 
-= 0.3.4 =
-* Add opt-in, privacy-safe logging for handled date, database, and email failures.
-* Keep required RSVP markers inline and fix calendar modal action-link hover contrast.
+= 0.3.6 =
+* Add WordPress integration tests and a PHP/WordPress compatibility workflow.
+* Document backup, restore, and release verification steps.
 
 = 0.3.5 =
 * Open event RSVPs in a focused admin view with a Back to events link that restores the current filters and page.
 * Link event titles to the front end, add an edit action, and show the readable post status label.
+
+= 0.3.4 =
+* Add opt-in, privacy-safe logging for handled date, database, and email failures.
+* Keep required RSVP markers inline and fix calendar modal action-link hover contrast.
 
 = 0.3.3 =
 * Fix public event pages after adding Google Calendar details.
