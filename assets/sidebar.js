@@ -104,6 +104,11 @@
 			textField( 'start', 'Start date and time', 'datetime-local' ),
 			textField( 'end', 'End date and time', 'datetime-local' ),
 			textField( 'venue', 'Venue' ),
+			el( components.PanelBody, { title: 'RSVP confirmation email', initialOpen: false }, [
+				el( components.Notice, { status: 'info', isDismissible: false }, 'Leave either field blank to use the site default. Plain text only. Placeholders: {name}, {event_title}, {guest_count}, {status}, {event_date}, {venue}, {event_url}, {calendar_url}.' ),
+				el( components.TextControl, { label: 'Email subject override', value: meta._rsvpe_email_subject || '', onChange: function ( value ) { update( 'email_subject', value ); } } ),
+				el( components.TextareaControl, { label: 'Email message override', value: meta._rsvpe_email_message || '', rows: 6, onChange: function ( value ) { update( 'email_message', value ); } } )
+			] ),
 			el( components.ToggleControl, { label: 'Accept RSVPs for this event', checked: meta._rsvpe_rsvp_enabled === undefined || !! Number( meta._rsvpe_rsvp_enabled ), onChange: function ( value ) { update( 'rsvp_enabled', value ? 1 : 0 ); } } ),
 			settings.seriesOccurrence ? el( components.Notice, { status: 'info', isDismissible: false }, 'Part of the “' + settings.seriesTitle + '” series (' + ( 'weekly' === recurrenceValue ? 'weekly' : 'monthly' ) + ').' ) : el( components.SelectControl, {
 				label: 'Repeat event', value: recurrenceValue,

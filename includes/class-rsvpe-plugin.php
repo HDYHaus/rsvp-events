@@ -56,6 +56,8 @@ final class RSVPE_Plugin {
 		return array(
 			'access'      => 'both',
 			'email'       => 1,
+			'email_subject' => __( 'RSVP received: {event_title}', 'rsvp-events' ),
+			'email_message' => __( "Hello {name},\n\nYour RSVP for {event_title} has been recorded for {guest_count} guest(s). Status: {status}.\n\nEvent date: {event_date}\nVenue: {venue}\nAdd to calendar: {calendar_url}\n\n{event_url}", 'rsvp-events' ),
 			'show_name'   => 1,
 			'require_name' => 1,
 			'show_email'  => 1,
@@ -186,6 +188,7 @@ final class RSVPE_Plugin {
 	private function register_event_meta() {
 		$fields = array(
 			'_rsvpe_start' => 'string', '_rsvpe_end' => 'string', '_rsvpe_venue' => 'string',
+			'_rsvpe_email_subject' => 'string', '_rsvpe_email_message' => 'string',
 			'_rsvpe_capacity' => 'integer', '_rsvpe_max_guests' => 'integer', '_rsvpe_paid' => 'integer',
 			'_rsvpe_rsvp_enabled' => 'integer', '_rsvpe_fields_custom' => 'integer',
 			'_rsvpe_show_name' => 'integer', '_rsvpe_require_name' => 'integer',
@@ -215,6 +218,12 @@ final class RSVPE_Plugin {
 		if ( 'integer' === $type ) {
 			return absint( $value );
 		}
+		if ( '_rsvpe_email_message' === $key ) {
+			return $this->sanitize_email_message( $value );
+		}
+		if ( '_rsvpe_email_subject' === $key ) {
+			return $this->sanitize_email_subject( $value );
+		}
 		$value = sanitize_text_field( $value );
 		$allowed = array(
 			'_rsvpe_default_status' => array( 'confirmed', 'pending' ),
@@ -233,6 +242,35 @@ final class RSVPE_Plugin {
 			return '';
 		}
 		return $value;
+	}
+
+	/**
+	 * Sanitize plain-text email content while preserving newlines and encoded URLs.
+	 *
+	 * @param mixed $value Email message template.
+	 * @return string
+	 */
+	private function sanitize_email_message( $value ) {
+		if ( ! is_string( $value ) ) {
+			return '';
+		}
+		$value = wp_strip_all_tags( wp_check_invalid_utf8( $value, true ) );
+		return preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $value );
+	}
+
+	/**
+	 * Sanitize a plain-text email subject without HTML-encoding punctuation.
+	 *
+	 * @param mixed $value Email subject template.
+	 * @return string
+	 */
+	private function sanitize_email_subject( $value ) {
+		if ( ! is_string( $value ) ) {
+			return '';
+		}
+		$value = wp_strip_all_tags( wp_check_invalid_utf8( $value, true ) );
+		$value = str_replace( array( "\r", "\n" ), ' ', $value );
+		return preg_replace( '/[\x00-\x1F\x7F]/', '', $value );
 	}
 
 	private function register_patterns() {
@@ -264,9 +302,14 @@ final class RSVPE_Plugin {
 
 	public function sanitize_settings( $input ) {
 		$input = is_array( $input ) ? $input : array();
+		$defaults = self::default_settings();
+		$email_subject = $this->sanitize_email_subject( $input['email_subject'] ?? '' );
+		$email_message = $this->sanitize_email_message( $input['email_message'] ?? '' );
 		return array(
 			'access'        => in_array( $input['access'] ?? '', array( 'both', 'logged_in', 'visitors' ), true ) ? $input['access'] : 'both',
 			'email'         => empty( $input['email'] ) ? 0 : 1,
+			'email_subject' => $email_subject ? $email_subject : $defaults['email_subject'],
+			'email_message' => $email_message ? $email_message : $defaults['email_message'],
 			'show_name'     => empty( $input['show_name'] ) ? 0 : 1,
 			'require_name'  => empty( $input['show_name'] ) || empty( $input['require_name'] ) ? 0 : 1,
 			'show_email'    => empty( $input['show_email'] ) ? 0 : 1,
@@ -301,6 +344,8 @@ final class RSVPE_Plugin {
 		<table class="form-table"><tbody>
 		<tr><th><?php esc_html_e( 'Who can RSVP by default', 'rsvp-events' ); ?></th><td><select name="rsvpe_settings[access]"><option value="both" <?php selected( $s['access'], 'both' ); ?>><?php esc_html_e( 'Visitors and logged-in users', 'rsvp-events' ); ?></option><option value="logged_in" <?php selected( $s['access'], 'logged_in' ); ?>><?php esc_html_e( 'Logged-in users only', 'rsvp-events' ); ?></option><option value="visitors" <?php selected( $s['access'], 'visitors' ); ?>><?php esc_html_e( 'Visitors only', 'rsvp-events' ); ?></option></select></td></tr>
 		<tr><th><?php esc_html_e( 'Email confirmations', 'rsvp-events' ); ?></th><td><label><input type="checkbox" name="rsvpe_settings[email]" value="1" <?php checked( $s['email'] ); ?>> <?php esc_html_e( 'Send confirmation email when an address is available', 'rsvp-events' ); ?></label></td></tr>
+		<tr><th><?php esc_html_e( 'Confirmation email subject', 'rsvp-events' ); ?></th><td><input class="regular-text" type="text" name="rsvpe_settings[email_subject]" value="<?php echo esc_attr( $s['email_subject'] ); ?>"><p class="description"><?php esc_html_e( 'Placeholders: {name}, {event_title}, {guest_count}, {status}, {event_date}, {venue}, {event_url}, {calendar_url}.', 'rsvp-events' ); ?></p></td></tr>
+		<tr><th><?php esc_html_e( 'Confirmation email message', 'rsvp-events' ); ?></th><td><textarea class="large-text" rows="10" name="rsvpe_settings[email_message]"><?php echo esc_textarea( $s['email_message'] ); ?></textarea><p class="description"><?php esc_html_e( 'Plain text. Add a virtual meeting URL here, or use the per-event override. Blank per-event fields use these defaults.', 'rsvp-events' ); ?></p></td></tr>
 		<tr><th><?php esc_html_e( 'Default RSVP form fields', 'rsvp-events' ); ?></th><td>
 		<label><input type="checkbox" name="rsvpe_settings[show_name]" value="1" <?php checked( $s['show_name'] ); ?>> <?php esc_html_e( 'Ask for name', 'rsvp-events' ); ?></label> <label><input type="checkbox" name="rsvpe_settings[require_name]" value="1" <?php checked( $s['require_name'] ); ?>> <?php esc_html_e( 'Require name', 'rsvp-events' ); ?></label><br>
 		<label><input type="checkbox" name="rsvpe_settings[show_email]" value="1" <?php checked( $s['show_email'] ); ?>> <?php esc_html_e( 'Ask for email', 'rsvp-events' ); ?></label> <label><input type="checkbox" name="rsvpe_settings[require_email]" value="1" <?php checked( $s['require_email'] ); ?>> <?php esc_html_e( 'Require email', 'rsvp-events' ); ?></label><br>
@@ -325,6 +370,8 @@ final class RSVPE_Plugin {
 			'start' => get_post_meta( $post->ID, '_rsvpe_start', true ),
 			'end' => get_post_meta( $post->ID, '_rsvpe_end', true ),
 			'venue' => get_post_meta( $post->ID, '_rsvpe_venue', true ),
+			'email_subject' => get_post_meta( $post->ID, '_rsvpe_email_subject', true ),
+			'email_message' => get_post_meta( $post->ID, '_rsvpe_email_message', true ),
 			'capacity' => get_post_meta( $post->ID, '_rsvpe_capacity', true ),
 			'max_guests' => get_post_meta( $post->ID, '_rsvpe_max_guests', true ),
 			'price' => get_post_meta( $post->ID, '_rsvpe_price', true ),
@@ -360,6 +407,8 @@ final class RSVPE_Plugin {
 		<label><?php esc_html_e( 'Start date and time', 'rsvp-events' ); ?><input type="datetime-local" name="rsvpe[start]" value="<?php echo esc_attr( $this->datetime_local( $fields['start'] ) ); ?>"></label>
 		<label><?php esc_html_e( 'End date and time', 'rsvp-events' ); ?><input type="datetime-local" name="rsvpe[end]" value="<?php echo esc_attr( $this->datetime_local( $fields['end'] ) ); ?>"></label>
 		<label><?php esc_html_e( 'Venue', 'rsvp-events' ); ?><input type="text" name="rsvpe[venue]" value="<?php echo esc_attr( $fields['venue'] ); ?>"></label>
+		<label><?php esc_html_e( 'Confirmation email subject (optional)', 'rsvp-events' ); ?><input type="text" name="rsvpe[email_subject]" value="<?php echo esc_attr( $fields['email_subject'] ); ?>"><small><?php esc_html_e( 'Leave blank to use the site default.', 'rsvp-events' ); ?></small></label>
+		<label><?php esc_html_e( 'Confirmation email message (optional)', 'rsvp-events' ); ?><textarea name="rsvpe[email_message]" rows="5"><?php echo esc_textarea( $fields['email_message'] ); ?></textarea><small><?php esc_html_e( 'Plain text. Leave blank to use the site default. Placeholders: {name}, {event_title}, {guest_count}, {status}, {event_date}, {venue}, {event_url}, {calendar_url}.', 'rsvp-events' ); ?></small></label>
 		<label><?php esc_html_e( 'RSVPs', 'rsvp-events' ); ?><span><input type="checkbox" name="rsvpe[rsvp_enabled]" value="1" <?php checked( '' === $fields['rsvp_enabled'] || $fields['rsvp_enabled'] ); ?>> <?php esc_html_e( 'Accept RSVPs for this event', 'rsvp-events' ); ?></span></label>
 		<p class="description"><?php esc_html_e( 'Turn this off for open events. The event date, venue, and calendar link will still display.', 'rsvp-events' ); ?></p>
 		<label><?php esc_html_e( 'Capacity (0 = unlimited)', 'rsvp-events' ); ?><input type="number" min="0" name="rsvpe[capacity]" value="<?php echo esc_attr( $fields['capacity'] ); ?>"></label>
@@ -393,12 +442,16 @@ final class RSVPE_Plugin {
 			return;
 		}
 		$data  = isset( $_POST['rsvpe'] ) && is_array( $_POST['rsvpe'] ) ? map_deep( wp_unslash( $_POST['rsvpe'] ), 'sanitize_text_field' ) : array();
+		// This custom sanitizer strips markup and control bytes while preserving encoded URLs and line breaks.
+		$email_message = isset( $_POST['rsvpe']['email_message'] ) ? $this->sanitize_email_message( wp_unslash( $_POST['rsvpe']['email_message'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- See sanitizer rationale above.
 		$start = sanitize_text_field( $data['start'] ?? '' );
 		$end   = sanitize_text_field( $data['end'] ?? '' );
 		if ( $start ) {
 			$this->set_meta( $post_id, '_rsvpe_start', $this->local_to_mysql( $start, $post_id ) );
 			$this->set_meta( $post_id, '_rsvpe_end', $end ? $this->local_to_mysql( $end, $post_id ) : '' );
 			$this->set_meta( $post_id, '_rsvpe_venue', sanitize_text_field( $data['venue'] ?? '' ) );
+			$this->set_meta( $post_id, '_rsvpe_email_subject', $this->sanitize_email_subject( $data['email_subject'] ?? '' ) );
+			$this->set_meta( $post_id, '_rsvpe_email_message', $email_message );
 			$this->set_meta( $post_id, '_rsvpe_capacity', absint( $data['capacity'] ?? 0 ) );
 			$this->set_meta( $post_id, '_rsvpe_max_guests', max( 1, absint( $data['max_guests'] ?? 1 ) ) );
 			$this->set_meta( $post_id, '_rsvpe_paid', empty( $data['paid'] ) ? 0 : 1 );
@@ -663,10 +716,10 @@ final class RSVPE_Plugin {
 	}
 
 	private function copy_event_fields( $from, $to ) {
-		$keys = array( '_rsvpe_venue', '_rsvpe_capacity', '_rsvpe_max_guests', '_rsvpe_paid', '_rsvpe_price', '_rsvpe_default_status', '_rsvpe_access', '_rsvpe_show_count', '_rsvpe_pending_capacity', '_rsvpe_approval', '_rsvpe_template', '_rsvpe_rsvp_enabled', '_rsvpe_fields_custom', '_rsvpe_show_name', '_rsvpe_require_name', '_rsvpe_show_email', '_rsvpe_require_email', '_rsvpe_show_phone', '_rsvpe_require_phone' );
+		$keys = array( '_rsvpe_venue', '_rsvpe_email_subject', '_rsvpe_email_message', '_rsvpe_capacity', '_rsvpe_max_guests', '_rsvpe_paid', '_rsvpe_price', '_rsvpe_default_status', '_rsvpe_access', '_rsvpe_show_count', '_rsvpe_pending_capacity', '_rsvpe_approval', '_rsvpe_template', '_rsvpe_rsvp_enabled', '_rsvpe_fields_custom', '_rsvpe_show_name', '_rsvpe_require_name', '_rsvpe_show_email', '_rsvpe_require_email', '_rsvpe_show_phone', '_rsvpe_require_phone' );
 		foreach ( $keys as $key ) {
 			$value = get_post_meta( $from, $key, true );
-			if ( '' !== $value ) {
+			if ( in_array( $key, array( '_rsvpe_email_subject', '_rsvpe_email_message' ), true ) || '' !== $value ) {
 				update_post_meta( $to, $key, $value );
 			}
 		}
@@ -733,7 +786,10 @@ final class RSVPE_Plugin {
 	}
 
 	public function event_content( $content ) {
-		if ( ! is_singular( 'post' ) || ! in_the_loop() || ! is_main_query() || ! get_post_meta( get_the_ID(), '_rsvpe_start', true ) ) {
+		// wp_trim_excerpt() applies `the_content` while `get_the_excerpt()` is running.
+		// Do not append event details in that context: event_detail() requests the
+		// excerpt for the calendar description, which would otherwise recurse.
+		if ( doing_filter( 'get_the_excerpt' ) || ! is_singular( 'post' ) || ! in_the_loop() || ! is_main_query() || ! get_post_meta( get_the_ID(), '_rsvpe_start', true ) ) {
 			return $content;
 		}
 		$raw_content = get_post_field( 'post_content', get_the_ID() );
@@ -846,17 +902,7 @@ final class RSVPE_Plugin {
 		if ( $venue ) { $html .= '<div><dt>' . esc_html__( 'Where', 'rsvp-events' ) . '</dt><dd>' . esc_html( $venue ) . '</dd></div>'; }
 		if ( $price ) { $html .= '<div><dt>' . esc_html__( 'Price', 'rsvp-events' ) . '</dt><dd>' . esc_html( $price ) . '</dd></div>'; }
 		if ( $show ) { $html .= '<div><dt>' . esc_html__( 'Confirmed guests', 'rsvp-events' ) . '</dt><dd>' . esc_html( $this->guest_count( $id, array( 'confirmed' ) ) ) . '</dd></div>'; }
-		$start_timestamp = $start ? strtotime( $start . ' UTC' ) : false;
-		if ( false === $start_timestamp ) { $start_timestamp = current_time( 'timestamp', true ); }
-		$end_timestamp = $end ? strtotime( $end . ' UTC' ) : 0;
-		if ( ! $end_timestamp || $end_timestamp <= $start_timestamp ) { $end_timestamp = $start_timestamp + HOUR_IN_SECONDS; }
-		$google_calendar_url = add_query_arg( array(
-			'action'   => 'TEMPLATE',
-			'text'     => get_the_title( $id ),
-			'dates'    => gmdate( 'Ymd\\THis\\Z', $start_timestamp ) . '/' . gmdate( 'Ymd\\THis\\Z', $end_timestamp ),
-			'details'  => get_permalink( $id ),
-			'location' => $venue,
-		), 'https://calendar.google.com/calendar/render' );
+		$google_calendar_url = $this->google_calendar_url( $id );
 		$html .= '</dl><div class="rsvpe-calendar-actions"><a class="rsvpe-google-calendar-link" href="' . esc_url( $google_calendar_url ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Add to Google Calendar', 'rsvp-events' ) . '</a><a class="rsvpe-calendar-link" href="' . esc_url( admin_url( 'admin-post.php?action=rsvpe_calendar&event=' . $id ) ) . '">' . esc_html__( 'Download calendar file (.ics)', 'rsvp-events' ) . '</a></div>';
 		if ( empty( $settings['rsvp_enabled'] ) ) {
 			// Event details and calendar link remain useful when registration is off.
@@ -868,6 +914,34 @@ final class RSVPE_Plugin {
 			$html .= $this->rsvp_form( $id, $settings );
 		}
 		return $html . '</section>';
+	}
+
+	/**
+	 * Build a prefilled Google Calendar event URL.
+	 *
+	 * @param int $event_id Event post ID.
+	 * @return string
+	 */
+	private function google_calendar_url( $event_id ) {
+		$start = get_post_meta( $event_id, '_rsvpe_start', true );
+		$start_timestamp = $start ? strtotime( $start . ' UTC' ) : false;
+		if ( false === $start_timestamp ) {
+			$start_timestamp = current_time( 'timestamp', true );
+		}
+		$end = get_post_meta( $event_id, '_rsvpe_end', true );
+		$end_timestamp = $end ? strtotime( $end . ' UTC' ) : 0;
+		if ( ! $end_timestamp || $end_timestamp <= $start_timestamp ) {
+			$end_timestamp = $start_timestamp + HOUR_IN_SECONDS;
+		}
+		$details = wp_specialchars_decode( trim( wp_strip_all_tags( get_the_excerpt( $event_id ) ) . "\n\n" . get_permalink( $event_id ) ) );
+		$query = http_build_query( array(
+			'action'   => 'TEMPLATE',
+			'text'     => wp_specialchars_decode( get_the_title( $event_id ) ),
+			'dates'    => gmdate( 'Ymd\\THis\\Z', $start_timestamp ) . '/' . gmdate( 'Ymd\\THis\\Z', $end_timestamp ),
+			'details'  => $details,
+			'location' => wp_specialchars_decode( get_post_meta( $event_id, '_rsvpe_venue', true ) ),
+		), '', '&', PHP_QUERY_RFC3986 );
+		return 'https://calendar.google.com/calendar/render?' . $query;
 	}
 
 	private function rsvp_form( $event_id, $settings ) {
@@ -1061,11 +1135,32 @@ final class RSVPE_Plugin {
 
 	private function send_confirmation( $event_id, $email, $name, $guests, $status ) {
 		$start = get_post_meta( $event_id, '_rsvpe_start', true );
-		$calendar = admin_url( 'admin-post.php?action=rsvpe_calendar&event=' . $event_id );
-		/* translators: %s: The title of the event. */
-		$subject = sprintf( __( 'RSVP received: %s', 'rsvp-events' ), get_the_title( $event_id ) );
-		/* translators: 1: Guest name. 2: Event title. 3: Guest count. 4: RSVP status. 5: Event date and time. 6: Calendar download URL. 7: Event page URL. */
-		$message = sprintf( __( 'Hello %1$s,\n\nYour RSVP for %2$s has been recorded for %3$d guest(s). Status: %4$s.\n\nEvent date: %5$s\nAdd to calendar: %6$s\n\n%7$s', 'rsvp-events' ), $name, get_the_title( $event_id ), $guests, $status, wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ), $calendar, get_permalink( $event_id ) );
+		$settings = wp_parse_args( get_option( 'rsvpe_settings', array() ), self::default_settings() );
+		$title = get_the_title( $event_id );
+		$calendar = $this->google_calendar_url( $event_id );
+		$subject_template = get_post_meta( $event_id, '_rsvpe_email_subject', true );
+		$message_template = get_post_meta( $event_id, '_rsvpe_email_message', true );
+		if ( '' === $subject_template ) {
+			$subject_template = $settings['email_subject'];
+		}
+		if ( '' === $message_template ) {
+			$message_template = $settings['email_message'];
+		}
+		$replacements = array(
+			'{name}'        => $name,
+			'{event_title}' => $title,
+			'{guest_count}' => (string) absint( $guests ),
+			'{status}'      => ucfirst( str_replace( '_', ' ', sanitize_key( $status ) ) ),
+			'{event_date}'  => $start ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ) : '',
+			'{venue}'       => get_post_meta( $event_id, '_rsvpe_venue', true ),
+			'{event_url}'   => get_permalink( $event_id ),
+			'{calendar_url}'=> $calendar,
+		);
+		foreach ( $replacements as $key => $replacement ) {
+			$replacements[ $key ] = wp_specialchars_decode( (string) $replacement );
+		}
+		$subject = strtr( $this->sanitize_email_subject( $subject_template ), $replacements );
+		$message = strtr( $this->sanitize_email_message( $message_template ), $replacements );
 		return wp_mail( $email, $subject, $message );
 	}
 

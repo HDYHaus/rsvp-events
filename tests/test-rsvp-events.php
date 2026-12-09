@@ -43,4 +43,61 @@ class RSVPE_Release_Readiness_Test extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Next month', $html );
 		$this->assertStringContainsString( 'rsvpe-calendar-grid', $html );
 	}
+
+	public function test_confirmation_email_uses_event_template_and_prefilled_google_calendar_link() {
+		$event_id = self::factory()->post->create( array(
+			'post_title'   => 'Email & Calendar event',
+			'post_status'  => 'publish',
+			'post_content' => 'Event details for the calendar invitation.',
+		) );
+		update_post_meta( $event_id, '_rsvpe_start', '2026-12-10 18:00:00' );
+		update_post_meta( $event_id, '_rsvpe_end', '2026-12-10 19:00:00' );
+		update_post_meta( $event_id, '_rsvpe_venue', 'Google Meet' );
+		update_post_meta( $event_id, '_rsvpe_email_subject', 'You are booked for {event_title}' );
+		update_post_meta( $event_id, '_rsvpe_email_message', "Hi {name},\n\n{event_title}: {guest_count} guest(s), status {status}.\nEvent date: {event_date}\nVenue: {venue}\nMeet here: https://meet.example.test/room\nAdd to calendar: {calendar_url}\n{event_url}" );
+
+		$captured = array();
+		$capture_mail = function( $args ) use ( &$captured ) {
+			$captured = $args;
+			return $args;
+		};
+		add_filter( 'wp_mail', $capture_mail );
+		try {
+			$method = new ReflectionMethod( 'RSVPE_Plugin', 'send_confirmation' );
+			$method->setAccessible( true );
+			$method->invoke( RSVPE_Plugin::instance(), $event_id, 'guest@example.test', 'Mary', 2, 'confirmed' );
+		} finally {
+			remove_filter( 'wp_mail', $capture_mail );
+		}
+
+		$this->assertSame( 'You are booked for Email & Calendar event', $captured['subject'] );
+		$this->assertStringContainsString( "Hi Mary,\n\nEmail & Calendar event: 2 guest(s), status Confirmed.", $captured['message'] );
+		$this->assertStringContainsString( 'Event date: ' . wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( '2026-12-10 18:00:00 UTC' ) ), $captured['message'] );
+		$this->assertStringContainsString( 'Venue: Google Meet', $captured['message'] );
+		$this->assertStringContainsString( get_permalink( $event_id ), $captured['message'] );
+		$this->assertStringNotContainsString( '\\n', $captured['message'] );
+		$this->assertStringContainsString( 'https://meet.example.test/room', $captured['message'] );
+		$this->assertSame( 1, preg_match( '~https://calendar\.google\.com/calendar/render\?[^\\s]+~', $captured['message'], $matches ) );
+		wp_parse_str( (string) wp_parse_url( $matches[0], PHP_URL_QUERY ), $calendar_args );
+		$this->assertSame( 'TEMPLATE', $calendar_args['action'] );
+		$this->assertSame( 'Email & Calendar event', $calendar_args['text'] );
+		$this->assertSame( '20261210T180000Z/20261210T190000Z', $calendar_args['dates'] );
+		$this->assertSame( 'Google Meet', $calendar_args['location'] );
+		$this->assertStringContainsString( get_permalink( $event_id ), $calendar_args['details'] );
+
+		update_option( 'rsvpe_settings', RSVPE_Plugin::instance()->sanitize_settings( array(
+			'email_subject'  => 'Site default: {event_title}',
+			'email_message'  => "Global greeting for {name}.\nMeeting: https://meet.example.test/room?path=%2Fabc\n{calendar_url}",
+		) ) );
+		delete_post_meta( $event_id, '_rsvpe_email_subject' );
+		delete_post_meta( $event_id, '_rsvpe_email_message' );
+		add_filter( 'wp_mail', $capture_mail );
+		try {
+			$method->invoke( RSVPE_Plugin::instance(), $event_id, 'guest@example.test', 'Mary', 2, 'confirmed' );
+		} finally {
+			remove_filter( 'wp_mail', $capture_mail );
+		}
+		$this->assertSame( 'Site default: Email & Calendar event', $captured['subject'] );
+		$this->assertStringContainsString( "Global greeting for Mary.\nMeeting: https://meet.example.test/room?path=%2Fabc\nhttps://calendar.google.com/calendar/render?", $captured['message'] );
+	}
 }
