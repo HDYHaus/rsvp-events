@@ -20,7 +20,8 @@
 .rsvpe-card .rsvpe-image { display:block; aspect-ratio:16/9; overflow:hidden; }
 .rsvpe-card .rsvpe-image img { width:100%; height:100%; object-fit:cover; display:block; }
 .rsvpe-card-body { padding:clamp(1rem,3vw,1.5rem); }
-.rsvpe-card time,.rsvpe-detail time { color:var(--rsvpe-accent); font-size:.95em; font-weight:650; }
+.rsvpe-card time { color:var(--rsvpe-accent); font-size:.95em; font-weight:650; }
+.rsvpe-detail time { color:inherit; font-size:.95em; font-weight:650; }
 .rsvpe-card h3 { font-size:1.35em; line-height:1.25; margin:.55em 0; }
 .rsvpe-card h3 a { color:inherit; text-decoration:none; }
 .rsvpe-card h3 a:hover,.rsvpe-link:hover { color:var(--rsvpe-accent); }

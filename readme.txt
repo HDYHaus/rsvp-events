@@ -4,7 +4,7 @@ Tags: events, calendar, rsvp, registration, recurring
 Requires at least: 6.3
 Tested up to: 7.1
 Requires PHP: 7.4
-Stable tag: 0.3.6
+Stable tag: 0.3.7
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -40,6 +40,11 @@ To restore, use the host's documented restore process to restore the database an
 See `docs/release-readiness.md` for compatibility and end-to-end verification steps.
 
 == Changelog ==
+
+= 0.3.7 =
+* Make RSVP confirmation email subjects and messages editable globally and per event, with placeholders and actual line breaks.
+* Use a prefilled Google Calendar template link in confirmation emails.
+* Keep event detail date and time text in the theme's normal text color.
 
 = 0.3.6 =
 * Add WordPress integration tests and a PHP/WordPress compatibility workflow.
