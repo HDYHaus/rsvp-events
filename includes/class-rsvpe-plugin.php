@@ -1151,6 +1151,9 @@ final class RSVPE_Plugin {
 			'{event_url}'   => get_permalink( $event_id ),
 			'{calendar_url}'=> $calendar,
 		);
+		foreach ( $replacements as $key => $replacement ) {
+			$replacements[ $key ] = wp_specialchars_decode( (string) $replacement );
+		}
 		$subject = strtr( $this->sanitize_email_subject( $subject_template ), $replacements );
 		$message = strtr( $this->sanitize_email_message( $message_template ), $replacements );
 		return wp_mail( $email, $subject, $message );
