@@ -37,9 +37,9 @@ Record WordPress version, PHP version, theme, test account state, and pass/fail 
 - **Email behavior:** The plugin sends a guest confirmation when the “Send confirmation email when an address is available” setting is enabled and the RSVP has an email address. A visitor submission created both a guest log (`RSVP received: Berat Party`) and an admin notification (`New RSVP: Berat Party`) in WP Mail Logging on November 30, 2026 at 8:21 PM. WP Mail Logging showed 32 successful messages and 0 failed messages; the user confirmed the test emails arrived in their inbox. This verifies the guest confirmation and admin notification paths on dev. WP Mail Logging's successful state records the WordPress mail handoff; inbox arrival is based on the user's confirmation.
 - **Plugin Check:** Ran WordPress Plugin Check against RSVP Events 0.3.6 after the restore; it reported “Checks complete. No errors found.”
 
-## 0.3.8 dev verification
+## 0.3.8 dev verification — 2026-12-09
 
-- **Dev install:** RSVP Events 0.3.7 installed and activated on dev.hdyhaus.com.
-- **Plugin Check:** 0.3.7 reported one error (`outdated_tested_upto_header`: readme tested to 7.1 while dev runs WordPress 7.2) and one warning (`InputNotSanitized` on the event email message). Version 0.3.8 addresses both; reinstall and rerun Plugin Check before release.
+- **Dev install:** RSVP Events 0.3.8 installed and active on dev.hdyhaus.com (WordPress 7.2).
+- **Plugin Check:** Ran all categories for RSVP Events 0.3.8. Result: “Checks complete. No errors found.”
 - **Automated compatibility:** All six GitHub Actions jobs passed: PHP 7.4 / WordPress 6.3; PHP 7.4 / latest WordPress; PHP 8.0 / latest WordPress; PHP 8.2 / WordPress 6.7; PHP 8.3 / latest WordPress; and PHP 8.4 / latest WordPress. The dev environment additionally exercised WordPress 7.1.5, PHP 8.4, and Kadence.
 - **Still not covered:** RSVP update/deduplication, invalid nonce and validation rejection cases, capacity/access restrictions, other themes, and an immediately-before-deployment backup for any different production host/site.
