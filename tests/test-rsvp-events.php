@@ -91,7 +91,12 @@ class RSVPE_Release_Readiness_Test extends WP_UnitTestCase {
 		) ) );
 		delete_post_meta( $event_id, '_rsvpe_email_subject' );
 		delete_post_meta( $event_id, '_rsvpe_email_message' );
-		$method->invoke( RSVPE_Plugin::instance(), $event_id, 'guest@example.test', 'Mary', 2, 'confirmed' );
+		add_filter( 'wp_mail', $capture_mail );
+		try {
+			$method->invoke( RSVPE_Plugin::instance(), $event_id, 'guest@example.test', 'Mary', 2, 'confirmed' );
+		} finally {
+			remove_filter( 'wp_mail', $capture_mail );
+		}
 		$this->assertSame( 'Site default: Email & Calendar event', $captured['subject'] );
 		$this->assertStringContainsString( "Global greeting for Mary.\nMeeting: https://meet.example.test/room?path=%2Fabc\nhttps://calendar.google.com/calendar/render?", $captured['message'] );
 	}
