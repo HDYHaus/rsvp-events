@@ -929,13 +929,13 @@ final class RSVPE_Plugin {
 		if ( ! $end_timestamp || $end_timestamp <= $start_timestamp ) {
 			$end_timestamp = $start_timestamp + HOUR_IN_SECONDS;
 		}
-		$details = trim( wp_strip_all_tags( get_the_excerpt( $event_id ) ) . "\n\n" . get_permalink( $event_id ) );
+		$details = wp_specialchars_decode( trim( wp_strip_all_tags( get_the_excerpt( $event_id ) ) . "\n\n" . get_permalink( $event_id ) ) );
 		$query = http_build_query( array(
 			'action'   => 'TEMPLATE',
-			'text'     => get_the_title( $event_id ),
+			'text'     => wp_specialchars_decode( get_the_title( $event_id ) ),
 			'dates'    => gmdate( 'Ymd\\THis\\Z', $start_timestamp ) . '/' . gmdate( 'Ymd\\THis\\Z', $end_timestamp ),
 			'details'  => $details,
-			'location' => get_post_meta( $event_id, '_rsvpe_venue', true ),
+			'location' => wp_specialchars_decode( get_post_meta( $event_id, '_rsvpe_venue', true ) ),
 		), '', '&', PHP_QUERY_RFC3986 );
 		return 'https://calendar.google.com/calendar/render?' . $query;
 	}
