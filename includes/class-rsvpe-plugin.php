@@ -221,6 +221,9 @@ final class RSVPE_Plugin {
 		if ( '_rsvpe_email_message' === $key ) {
 			return $this->sanitize_email_message( $value );
 		}
+		if ( '_rsvpe_email_subject' === $key ) {
+			return $this->sanitize_email_subject( $value );
+		}
 		$value = sanitize_text_field( $value );
 		$allowed = array(
 			'_rsvpe_default_status' => array( 'confirmed', 'pending' ),
@@ -255,6 +258,21 @@ final class RSVPE_Plugin {
 		return preg_replace( '/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $value );
 	}
 
+	/**
+	 * Sanitize a plain-text email subject without HTML-encoding punctuation.
+	 *
+	 * @param mixed $value Email subject template.
+	 * @return string
+	 */
+	private function sanitize_email_subject( $value ) {
+		if ( ! is_string( $value ) ) {
+			return '';
+		}
+		$value = wp_strip_all_tags( wp_check_invalid_utf8( $value, true ) );
+		$value = str_replace( array( "\r", "\n" ), ' ', $value );
+		return preg_replace( '/[\x00-\x1F\x7F]/', '', $value );
+	}
+
 	private function register_patterns() {
 		if ( ! function_exists( 'register_block_pattern' ) ) {
 			return;
@@ -285,7 +303,7 @@ final class RSVPE_Plugin {
 	public function sanitize_settings( $input ) {
 		$input = is_array( $input ) ? $input : array();
 		$defaults = self::default_settings();
-		$email_subject = sanitize_text_field( $input['email_subject'] ?? '' );
+		$email_subject = $this->sanitize_email_subject( $input['email_subject'] ?? '' );
 		$email_message = $this->sanitize_email_message( $input['email_message'] ?? '' );
 		return array(
 			'access'        => in_array( $input['access'] ?? '', array( 'both', 'logged_in', 'visitors' ), true ) ? $input['access'] : 'both',
@@ -431,7 +449,7 @@ final class RSVPE_Plugin {
 			$this->set_meta( $post_id, '_rsvpe_start', $this->local_to_mysql( $start, $post_id ) );
 			$this->set_meta( $post_id, '_rsvpe_end', $end ? $this->local_to_mysql( $end, $post_id ) : '' );
 			$this->set_meta( $post_id, '_rsvpe_venue', sanitize_text_field( $data['venue'] ?? '' ) );
-			$this->set_meta( $post_id, '_rsvpe_email_subject', sanitize_text_field( $data['email_subject'] ?? '' ) );
+			$this->set_meta( $post_id, '_rsvpe_email_subject', $this->sanitize_email_subject( $data['email_subject'] ?? '' ) );
 			$this->set_meta( $post_id, '_rsvpe_email_message', $email_message );
 			$this->set_meta( $post_id, '_rsvpe_capacity', absint( $data['capacity'] ?? 0 ) );
 			$this->set_meta( $post_id, '_rsvpe_max_guests', max( 1, absint( $data['max_guests'] ?? 1 ) ) );
@@ -1133,7 +1151,7 @@ final class RSVPE_Plugin {
 			'{event_url}'   => get_permalink( $event_id ),
 			'{calendar_url}'=> $calendar,
 		);
-		$subject = strtr( sanitize_text_field( $subject_template ), $replacements );
+		$subject = strtr( $this->sanitize_email_subject( $subject_template ), $replacements );
 		$message = strtr( $this->sanitize_email_message( $message_template ), $replacements );
 		return wp_mail( $email, $subject, $message );
 	}
