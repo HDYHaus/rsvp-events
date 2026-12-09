@@ -2,9 +2,9 @@
 Contributors: rsvp-events
 Tags: events, calendar, rsvp, registration, recurring
 Requires at least: 6.3
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.7
+Stable tag: 0.3.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -40,6 +40,10 @@ To restore, use the host's documented restore process to restore the database an
 See `docs/release-readiness.md` for compatibility and end-to-end verification steps.
 
 == Changelog ==
+
+= 0.3.8 =
+* Update the tested WordPress version to 7.2.
+* Add an explicit Plugin Check sanitization note for event email templates.
 
 = 0.3.7 =
 * Make RSVP confirmation email subjects and messages editable globally and per event, with placeholders and actual line breaks.

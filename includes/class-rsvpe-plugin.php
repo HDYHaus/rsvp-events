@@ -442,7 +442,8 @@ final class RSVPE_Plugin {
 			return;
 		}
 		$data  = isset( $_POST['rsvpe'] ) && is_array( $_POST['rsvpe'] ) ? map_deep( wp_unslash( $_POST['rsvpe'] ), 'sanitize_text_field' ) : array();
-		$email_message = isset( $_POST['rsvpe']['email_message'] ) ? $this->sanitize_email_message( wp_unslash( $_POST['rsvpe']['email_message'] ) ) : '';
+		// This custom sanitizer strips markup and control bytes while preserving encoded URLs and line breaks.
+		$email_message = isset( $_POST['rsvpe']['email_message'] ) ? $this->sanitize_email_message( wp_unslash( $_POST['rsvpe']['email_message'] ) ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- See sanitizer rationale above.
 		$start = sanitize_text_field( $data['start'] ?? '' );
 		$end   = sanitize_text_field( $data['end'] ?? '' );
 		if ( $start ) {
