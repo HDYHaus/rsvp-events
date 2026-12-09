@@ -12,6 +12,9 @@
 .rsvpe-event-browser { margin-block: 1.5rem; }
 .rsvpe-view-switch { display:flex; flex-wrap:wrap; gap:.5rem; margin-block-end:1rem; }
 .rsvpe-view-switch button { font:inherit; cursor:pointer; padding:.45rem .85rem; border:1px solid var(--rsvpe-line); border-radius:var(--wp--custom--button--border--radius, 4px); color:inherit; background:transparent; }
+.rsvpe-timezone-toggle { font:inherit; cursor:pointer; padding:.45rem .85rem; border:1px solid var(--rsvpe-line); border-radius:var(--wp--custom--button--border--radius, 4px); color:inherit; background:transparent; }
+.rsvpe-timezone-toggle[hidden] { display:none; }
+.rsvpe-timezone-label { color:var(--rsvpe-muted); font-size:.9em; font-weight:500; }
 .rsvpe-view-switch button[aria-pressed="true"] { background:var(--rsvpe-accent); border-color:var(--rsvpe-accent); color:#fff; }
 .rsvpe-events { display:grid; gap:1.25rem; }
 .rsvpe-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); }
