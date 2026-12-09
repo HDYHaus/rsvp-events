@@ -930,13 +930,14 @@ final class RSVPE_Plugin {
 			$end_timestamp = $start_timestamp + HOUR_IN_SECONDS;
 		}
 		$details = trim( wp_strip_all_tags( get_the_excerpt( $event_id ) ) . "\n\n" . get_permalink( $event_id ) );
-		return add_query_arg( array(
+		$query = http_build_query( array(
 			'action'   => 'TEMPLATE',
 			'text'     => get_the_title( $event_id ),
 			'dates'    => gmdate( 'Ymd\\THis\\Z', $start_timestamp ) . '/' . gmdate( 'Ymd\\THis\\Z', $end_timestamp ),
 			'details'  => $details,
 			'location' => get_post_meta( $event_id, '_rsvpe_venue', true ),
-		), 'https://calendar.google.com/calendar/render' );
+		), '', '&', PHP_QUERY_RFC3986 );
+		return 'https://calendar.google.com/calendar/render?' . $query;
 	}
 
 	private function rsvp_form( $event_id, $settings ) {
