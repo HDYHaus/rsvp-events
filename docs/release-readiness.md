@@ -43,3 +43,11 @@ Record WordPress version, PHP version, theme, test account state, and pass/fail 
 - **Plugin Check:** Ran all categories for RSVP Events 0.3.8. Result: “Checks complete. No errors found.”
 - **Automated compatibility:** All six GitHub Actions jobs passed: PHP 7.4 / WordPress 6.3; PHP 7.4 / latest WordPress; PHP 8.0 / latest WordPress; PHP 8.2 / WordPress 6.7; PHP 8.3 / latest WordPress; and PHP 8.4 / latest WordPress. The dev environment additionally exercised WordPress 7.1.5, PHP 8.4, and Kadence.
 - **Still not covered:** RSVP update/deduplication, invalid nonce and validation rejection cases, capacity/access restrictions, other themes, and an immediately-before-deployment backup for any different production host/site.
+
+## 0.3.9 dev verification — 2026-12-09
+
+- **Dev install:** RSVP Events 0.3.9 installed and active on dev.hdyhaus.com (WordPress 7.2).
+- **Event page:** The previously failing Monthly Business Forum permalink rendered its event details, calendar links, and RSVP form.
+- **Plugin Check:** Ran all categories for the clean 0.3.9 release package. Result: “Checks complete. No errors found.”
+- **Package:** ZIP contains only the plugin entry point, readme, license, assets, and includes; tests, CI, and development tooling are excluded.
+- **Code checks:** PHP syntax checks and `git diff --check` passed.
