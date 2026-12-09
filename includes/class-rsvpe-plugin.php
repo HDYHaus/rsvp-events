@@ -786,7 +786,10 @@ final class RSVPE_Plugin {
 	}
 
 	public function event_content( $content ) {
-		if ( ! is_singular( 'post' ) || ! in_the_loop() || ! is_main_query() || ! get_post_meta( get_the_ID(), '_rsvpe_start', true ) ) {
+		// wp_trim_excerpt() applies `the_content` while `get_the_excerpt()` is running.
+		// Do not append event details in that context: event_detail() requests the
+		// excerpt for the calendar description, which would otherwise recurse.
+		if ( doing_filter( 'get_the_excerpt' ) || ! is_singular( 'post' ) || ! in_the_loop() || ! is_main_query() || ! get_post_meta( get_the_ID(), '_rsvpe_start', true ) ) {
 			return $content;
 		}
 		$raw_content = get_post_field( 'post_content', get_the_ID() );
