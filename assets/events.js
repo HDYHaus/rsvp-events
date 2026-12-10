@@ -7,7 +7,7 @@
 		var date = new Date( value );
 		if ( Number.isNaN( date.getTime() ) ) { return ''; }
 		var options = 'time' === format ? { timeStyle: 'short' } : { dateStyle: 'medium', timeStyle: 'short' };
-		options.timeZone = visitorTimezone;
+		options.timeZone = activeTimezone || visitorTimezone;
 		return new Intl.DateTimeFormat( undefined, options ).format( date );
 	}
 
