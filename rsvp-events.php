@@ -2,7 +2,7 @@
 /**
  * Plugin Name: RSVP Events
  * Description: Create theme-aware event displays, recurring event series, and RSVP forms on WordPress posts.
- * Version: 0.3.13
+ * Version: 0.3.14
  * Requires at least: 6.3
  * Requires PHP: 7.4
  * Author: HDY Haus
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'RSVPE_VERSION', '0.3.13' );
+define( 'RSVPE_VERSION', '0.3.14' );
 define( 'RSVPE_FILE', __FILE__ );
 define( 'RSVPE_DIR', plugin_dir_path( __FILE__ ) );
 define( 'RSVPE_URL', plugin_dir_url( __FILE__ ) );
