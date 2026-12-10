@@ -15,6 +15,9 @@
 .rsvpe-timezone-control { display:inline-flex; flex-wrap:wrap; align-items:center; gap:.4rem; color:inherit; font:inherit; }
 .rsvpe-timezone-control[hidden] { display:none; }
 .rsvpe-timezone-control select { max-width:min(100%,22rem); font:inherit; padding:.4rem .6rem; border:1px solid var(--rsvpe-line); border-radius:var(--wp--custom--button--border--radius,4px); color:inherit; background:var(--wp--preset--color--base,var(--wp--preset--color--background,#fff)); }
+.rsvpe-detail > .rsvpe-timezone-control { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:.5rem .75rem; width:fit-content; max-width:100%; margin:0 0 1.25rem; padding:.7rem .85rem; border-radius:8px; background:color-mix(in srgb,var(--rsvpe-ink) 4%,transparent); font-size:.9em; }
+.rsvpe-detail > .rsvpe-timezone-control > span { color:var(--rsvpe-muted); font-weight:600; }
+.rsvpe-detail > .rsvpe-timezone-control select { box-sizing:border-box; width:100%; min-width:0; }
 .rsvpe-timezone-label { color:var(--rsvpe-muted); font-size:.9em; font-weight:500; }
 .rsvpe-view-switch button[aria-pressed="true"] { background:var(--rsvpe-accent); border-color:var(--rsvpe-accent); color:#fff; }
 .rsvpe-events { display:grid; gap:1.25rem; }
@@ -80,4 +83,4 @@
 .rsvpe-event-filters input[type=search] { min-width:min(280px,70vw); }
 .rsvpe-event-filters select { min-width:140px; }
 @media(min-width:782px) { .rsvpe-admin-grid { grid-template-columns:1fr 1fr; } }
-@media(max-width:600px) { .rsvpe-list .rsvpe-card { grid-template-columns:1fr; } .rsvpe-list .rsvpe-card .rsvpe-image { aspect-ratio:16/9; } .rsvpe-day { min-height:68px; padding:.25rem; } .rsvpe-day a { font-size:.75em; } .rsvpe-weekday { font-size:.75em; } }
+@media(max-width:600px) { .rsvpe-list .rsvpe-card { grid-template-columns:1fr; } .rsvpe-list .rsvpe-card .rsvpe-image { aspect-ratio:16/9; } .rsvpe-day { min-height:68px; padding:.25rem; } .rsvpe-day a { font-size:.75em; } .rsvpe-weekday { font-size:.75em; } .rsvpe-detail > .rsvpe-timezone-control { grid-template-columns:minmax(0,1fr); width:100%; } }
