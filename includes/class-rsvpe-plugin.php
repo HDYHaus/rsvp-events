@@ -837,19 +837,41 @@ final class RSVPE_Plugin {
 
 	private function event_card( $id, $template, $view ) {
 		$start = get_post_meta( $id, '_rsvpe_start', true );
+		$start_timestamp = strtotime( $start . ' UTC' );
 		$venue = get_post_meta( $id, '_rsvpe_venue', true );
 		$price = get_post_meta( $id, '_rsvpe_price', true );
 		$html  = '<article class="rsvpe-card rsvpe-card-' . esc_attr( $template ) . '">';
 		if ( has_post_thumbnail( $id ) ) {
 			$html .= '<a class="rsvpe-image" href="' . esc_url( get_permalink( $id ) ) . '">' . get_the_post_thumbnail( $id, 'large' ) . '</a>';
 		}
-		$html .= '<div class="rsvpe-card-body"><time datetime="' . esc_attr( get_date_from_gmt( $start, 'c' ) ) . '">' . esc_html( wp_date( get_option( 'date_format' ) . ' · ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ) ) . '</time>';
+		$html .= '<div class="rsvpe-card-body"><time datetime="' . esc_attr( get_date_from_gmt( $start, 'c' ) ) . '">' . esc_html( wp_date( get_option( 'date_format' ) . ' · ' . get_option( 'time_format' ), $start_timestamp ) . ' ' . $this->event_timezone_label( $start_timestamp ) ) . '</time>';
 		$html .= '<h3><a href="' . esc_url( get_permalink( $id ) ) . '">' . esc_html( get_the_title( $id ) ) . '</a></h3>';
 		if ( $venue ) { $html .= '<p class="rsvpe-venue">' . esc_html( $venue ) . '</p>'; }
 		if ( $price ) { $html .= '<p class="rsvpe-price">' . esc_html( $price ) . '</p>'; }
 		$html .= '<p class="rsvpe-excerpt">' . esc_html( wp_trim_words( get_the_excerpt( $id ), 18 ) ) . '</p>';
 		$html .= '<a class="rsvpe-link" href="' . esc_url( get_permalink( $id ) ) . '">' . esc_html__( 'Event details and RSVP', 'rsvp-events' ) . ' <span aria-hidden="true">→</span></a></div></article>';
 		return $html;
+	}
+
+	/**
+	 * Return the site's timezone and the event's UTC offset at its start time.
+	 *
+	 * @param int $timestamp Event timestamp.
+	 * @return string
+	 */
+	private function event_timezone_label( $timestamp ) {
+		$timezone = wp_timezone_string();
+		$offset   = wp_date( 'P', $timestamp );
+		if ( 'UTC' === $timezone ) {
+			return 'UTC';
+		}
+		if ( preg_match( '/^[+-]\d{2}:\d{2}$/', $timezone ) ) {
+			return 'UTC' . $timezone;
+		}
+		if ( ! $timezone ) {
+			return 'UTC' . $offset;
+		}
+		return sprintf( '%1$s (UTC%2$s)', $timezone, $offset );
 	}
 
 	private function calendar_view( $events, $month ) {
@@ -876,7 +898,8 @@ final class RSVPE_Plugin {
 			foreach ( $map[ $day ] ?? array() as $event ) {
 				$event_id = $event->ID;
 				$start = get_post_meta( $event_id, '_rsvpe_start', true );
-				$when = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) );
+				$start_timestamp = strtotime( $start . ' UTC' );
+				$when = wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $start_timestamp ) . ' ' . $this->event_timezone_label( $start_timestamp );
 				$venue = get_post_meta( $event_id, '_rsvpe_venue', true );
 				$summary = wp_trim_words( get_the_excerpt( $event_id ), 24 );
 				$html .= '<a class="rsvpe-calendar-event" href="' . esc_url( get_permalink( $event_id ) ) . '" data-event-title="' . esc_attr( get_the_title( $event_id ) ) . '" data-event-when="' . esc_attr( $when ) . '" data-event-venue="' . esc_attr( $venue ) . '" data-event-summary="' . esc_attr( $summary ) . '">' . esc_html( get_the_title( $event_id ) ) . '</a>';
@@ -896,8 +919,10 @@ final class RSVPE_Plugin {
 		$access = get_post_meta( $id, '_rsvpe_access', true );
 		$access = ( 'default' === $access || ! $access ) ? $settings['access'] : $access;
 		$html = '<section class="rsvpe-detail"><dl>';
-		$html .= '<div><dt>' . esc_html__( 'When', 'rsvp-events' ) . '</dt><dd><time datetime="' . esc_attr( get_date_from_gmt( $start, 'c' ) ) . '">' . esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ) ) . '</time>';
+		$start_timestamp = strtotime( $start . ' UTC' );
+		$html .= '<div><dt>' . esc_html__( 'When', 'rsvp-events' ) . '</dt><dd><time datetime="' . esc_attr( get_date_from_gmt( $start, 'c' ) ) . '">' . esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), $start_timestamp ) ) . '</time>';
 		if ( $end ) { $html .= ' – ' . esc_html( wp_date( get_option( 'time_format' ), strtotime( $end . ' UTC' ) ) ); }
+		$html .= ' ' . esc_html( $this->event_timezone_label( $start_timestamp ) );
 		$html .= '</dd></div>';
 		if ( $venue ) { $html .= '<div><dt>' . esc_html__( 'Where', 'rsvp-events' ) . '</dt><dd>' . esc_html( $venue ) . '</dd></div>'; }
 		if ( $price ) { $html .= '<div><dt>' . esc_html__( 'Price', 'rsvp-events' ) . '</dt><dd>' . esc_html( $price ) . '</dd></div>'; }
@@ -1151,7 +1176,7 @@ final class RSVPE_Plugin {
 			'{event_title}' => $title,
 			'{guest_count}' => (string) absint( $guests ),
 			'{status}'      => ucfirst( str_replace( '_', ' ', sanitize_key( $status ) ) ),
-			'{event_date}'  => $start ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ) : '',
+			'{event_date}'  => $start ? wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ) . ' ' . $this->event_timezone_label( strtotime( $start . ' UTC' ) ) : '',
 			'{venue}'       => get_post_meta( $event_id, '_rsvpe_venue', true ),
 			'{event_url}'   => get_permalink( $event_id ),
 			'{calendar_url}'=> $calendar,
@@ -1258,7 +1283,7 @@ final class RSVPE_Plugin {
 		?></p>
 		<table class="widefat striped"><thead><tr><th><?php esc_html_e( 'Event', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Date', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Status', 'rsvp-events' ); ?></th><th><?php esc_html_e( 'Manage', 'rsvp-events' ); ?></th></tr></thead><tbody>
 		<?php foreach ( $page_events as $event ) : $start = get_post_meta( $event->ID, '_rsvpe_start', true ); $view_url = add_query_arg( array( 'page' => 'rsvpe-rsvps', 'event' => $event->ID, 'event_search' => $event_search, 'event_period' => $event_period, 'event_page' => $event_page ), admin_url( 'admin.php' ) ); $event_url = 'publish' === $event->post_status ? get_permalink( $event->ID ) : get_preview_post_link( $event->ID ); $status_object = get_post_status_object( $event->post_status ); ?>
-		<tr><td><strong><a href="<?php echo esc_url( $event_url ); ?>"><?php echo esc_html( get_the_title( $event->ID ) ); ?></a></strong><?php if ( current_user_can( 'edit_post', $event->ID ) ) : ?><div class="row-actions"><span class="edit"><a href="<?php echo esc_url( get_edit_post_link( $event->ID ) ); ?>"><?php esc_html_e( 'Edit', 'rsvp-events' ); ?></a></span></div><?php endif; ?></td><td><?php echo $start ? esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ) ) : esc_html__( 'Date not set', 'rsvp-events' ); ?></td><td><?php echo esc_html( $status_object ? $status_object->label : $event->post_status ); ?></td><td><a class="button button-primary" href="<?php echo esc_url( $view_url ); ?>"><?php esc_html_e( 'View RSVPs', 'rsvp-events' ); ?></a></td></tr>
+		<tr><td><strong><a href="<?php echo esc_url( $event_url ); ?>"><?php echo esc_html( get_the_title( $event->ID ) ); ?></a></strong><?php if ( current_user_can( 'edit_post', $event->ID ) ) : ?><div class="row-actions"><span class="edit"><a href="<?php echo esc_url( get_edit_post_link( $event->ID ) ); ?>"><?php esc_html_e( 'Edit', 'rsvp-events' ); ?></a></span></div><?php endif; ?></td><td><?php echo $start ? esc_html( wp_date( get_option( 'date_format' ) . ' ' . get_option( 'time_format' ), strtotime( $start . ' UTC' ) ) . ' ' . $this->event_timezone_label( strtotime( $start . ' UTC' ) ) ) : esc_html__( 'Date not set', 'rsvp-events' ); ?></td><td><?php echo esc_html( $status_object ? $status_object->label : $event->post_status ); ?></td><td><a class="button button-primary" href="<?php echo esc_url( $view_url ); ?>"><?php esc_html_e( 'View RSVPs', 'rsvp-events' ); ?></a></td></tr>
 		<?php endforeach; ?></tbody></table>
 		<?php if ( $total_pages > 1 ) : $pagination_args = array( 'page' => 'rsvpe-rsvps', 'event_search' => $event_search, 'event_period' => $event_period ); if ( $event_id ) { $pagination_args['event'] = $event_id; } ?>
 		<div class="tablenav"><div class="tablenav-pages"><span class="displaying-num"><?php
