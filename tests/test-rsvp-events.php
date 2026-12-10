@@ -44,6 +44,31 @@ class RSVPE_Release_Readiness_Test extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'rsvpe-calendar-grid', $html );
 	}
 
+	public function test_rsvp_confirmation_notice_is_focusable_after_redirect() {
+		$event_id = self::factory()->post->create( array(
+			'post_title'  => 'RSVP confirmation notice event',
+			'post_status' => 'publish',
+		) );
+		$settings_method = new ReflectionMethod( 'RSVPE_Plugin', 'default_settings' );
+		$settings_method->setAccessible( true );
+		$form_method = new ReflectionMethod( 'RSVPE_Plugin', 'rsvp_form' );
+		$form_method->setAccessible( true );
+		$had_notice = isset( $_GET['rsvpe_message'] );
+		$old_notice = $had_notice ? $_GET['rsvpe_message'] : null;
+		$_GET['rsvpe_message'] = 'Your RSVP is confirmed.';
+		try {
+			$html = $form_method->invoke( RSVPE_Plugin::instance(), $event_id, $settings_method->invoke( null ) );
+		} finally {
+			if ( $had_notice ) {
+				$_GET['rsvpe_message'] = $old_notice;
+			} else {
+				unset( $_GET['rsvpe_message'] );
+			}
+		}
+
+		$this->assertStringContainsString( '<p class="rsvpe-notice" id="rsvpe-notice" role="status" tabindex="-1">Your RSVP is confirmed.</p>', $html );
+	}
+
 	public function test_confirmation_email_uses_event_template_and_prefilled_google_calendar_link() {
 		$event_id = self::factory()->post->create( array(
 			'post_title'   => 'Email & Calendar event',

@@ -996,7 +996,7 @@ final class RSVPE_Plugin {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only notice text from a safe redirect.
 		$notice = isset( $_GET['rsvpe_message'] ) ? sanitize_text_field( wp_unslash( $_GET['rsvpe_message'] ) ) : '';
 		$html = '<div class="rsvpe-form-wrap"><h2>' . esc_html__( 'RSVP', 'rsvp-events' ) . '</h2>';
-		if ( $notice ) { $html .= '<p class="rsvpe-notice" role="status">' . esc_html( $notice ) . '</p>'; }
+		if ( $notice ) { $html .= '<p class="rsvpe-notice" id="rsvpe-notice" role="status" tabindex="-1">' . esc_html( $notice ) . '</p>'; }
 		$html .= '<form method="post" action="' . esc_url( admin_url( 'admin-post.php' ) ) . '"><input type="hidden" name="action" value="rsvpe_submit"><input type="hidden" name="event_id" value="' . esc_attr( $event_id ) . '">';
 		$html .= wp_nonce_field( 'rsvpe_rsvp_' . $event_id, '_wpnonce', true, false );
 		if ( $show_name ) { $html .= '<label>' . esc_html__( 'Name', 'rsvp-events' ) . ( $required_name ? ' <span>*</span>' : '' ) . '<input ' . ( $required_name ? 'required' : '' ) . ' name="name" value="' . esc_attr( $name ) . '" autocomplete="name"></label>'; }
