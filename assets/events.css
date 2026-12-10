@@ -12,8 +12,9 @@
 .rsvpe-event-browser { margin-block: 1.5rem; }
 .rsvpe-view-switch { display:flex; flex-wrap:wrap; gap:.5rem; margin-block-end:1rem; }
 .rsvpe-view-switch button { font:inherit; cursor:pointer; padding:.45rem .85rem; border:1px solid var(--rsvpe-line); border-radius:var(--wp--custom--button--border--radius, 4px); color:inherit; background:transparent; }
-.rsvpe-timezone-toggle { font:inherit; cursor:pointer; padding:.45rem .85rem; border:1px solid var(--rsvpe-line); border-radius:var(--wp--custom--button--border--radius, 4px); color:inherit; background:transparent; }
-.rsvpe-timezone-toggle[hidden] { display:none; }
+.rsvpe-timezone-control { display:inline-flex; flex-wrap:wrap; align-items:center; gap:.4rem; color:inherit; font:inherit; }
+.rsvpe-timezone-control[hidden] { display:none; }
+.rsvpe-timezone-control select { max-width:min(100%,22rem); font:inherit; padding:.4rem .6rem; border:1px solid var(--rsvpe-line); border-radius:var(--wp--custom--button--border--radius,4px); color:inherit; background:var(--wp--preset--color--base,var(--wp--preset--color--background,#fff)); }
 .rsvpe-timezone-label { color:var(--rsvpe-muted); font-size:.9em; font-weight:500; }
 .rsvpe-view-switch button[aria-pressed="true"] { background:var(--rsvpe-accent); border-color:var(--rsvpe-accent); color:#fff; }
 .rsvpe-events { display:grid; gap:1.25rem; }

@@ -880,7 +880,7 @@ final class RSVPE_Plugin {
 	 * @return string
 	 */
 	private function timezone_toggle() {
-		return '<button class="rsvpe-timezone-toggle" type="button" data-rsvpe-timezone-toggle data-rsvpe-show-local="' . esc_attr__( 'Show in my timezone (%s)', 'rsvp-events' ) . '" data-rsvpe-show-site="' . esc_attr__( 'Show event time in %s', 'rsvp-events' ) . '" data-rsvpe-site-timezone="' . esc_attr( wp_timezone_string() ?: 'UTC' ) . '" aria-pressed="false" hidden>' . esc_html__( 'Show in my timezone', 'rsvp-events' ) . '</button>';
+		return '<label class="rsvpe-timezone-control" data-rsvpe-timezone-control hidden><span>' . esc_html__( 'Display times in', 'rsvp-events' ) . '</span> <select data-rsvpe-timezone-select data-rsvpe-site-timezone="' . esc_attr( wp_timezone_string() ?: 'UTC' ) . '" aria-label="' . esc_attr__( 'Display event times in timezone', 'rsvp-events' ) . '"></select></label>';
 	}
 
 	private function calendar_view( $events, $month ) {

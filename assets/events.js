@@ -1,6 +1,6 @@
 ( function () {
 	var visitorTimezone = '';
-	var useVisitorTimezone = false;
+	var activeTimezone = '';
 	var activeCalendarEvent = null;
 
 	function formatVisitorTime( value, format ) {
@@ -12,7 +12,7 @@
 	}
 
 	function formatCalendarTime( link ) {
-		if ( ! useVisitorTimezone || ! link.dataset.eventStart ) { return link.dataset.eventWhen || ''; }
+		if ( activeTimezone === ( link.dataset.eventTimezone || '' ) || ! link.dataset.eventStart ) { return link.dataset.eventWhen || ''; }
 		var start = formatVisitorTime( link.dataset.eventStart, 'datetime' );
 		var endValue = link.dataset.eventEnd;
 		if ( ! endValue ) {
@@ -21,27 +21,25 @@
 			endValue = end.toISOString();
 		}
 		var endTime = formatVisitorTime( endValue, 'time' );
-		return start + ( endTime ? ' – ' + endTime : '' ) + ' ' + visitorTimezone;
+		return start + ( endTime ? ' – ' + endTime : '' ) + ' ' + activeTimezone;
 	}
 
 	function renderTimezoneState() {
+		var controls = document.querySelectorAll( '[data-rsvpe-timezone-select]' );
+		var siteTimezone = controls.length ? controls[0].dataset.rsvpeSiteTimezone : '';
 		document.querySelectorAll( '[data-rsvpe-time]' ).forEach( function ( time ) {
 			if ( ! Object.prototype.hasOwnProperty.call( time.dataset, 'siteText' ) ) {
 				time.dataset.siteText = time.textContent;
 			}
-			time.textContent = useVisitorTimezone ? formatVisitorTime( time.dateTime, time.dataset.rsvpeFormat || 'datetime' ) : time.dataset.siteText;
+			time.textContent = activeTimezone && activeTimezone !== siteTimezone ? formatVisitorTime( time.dateTime, time.dataset.rsvpeFormat || 'datetime' ) : time.dataset.siteText;
 		} );
 		document.querySelectorAll( '[data-rsvpe-timezone-label]' ).forEach( function ( label ) {
 			if ( ! Object.prototype.hasOwnProperty.call( label.dataset, 'siteLabel' ) ) {
 				label.dataset.siteLabel = label.textContent;
 			}
-			label.textContent = useVisitorTimezone ? visitorTimezone : label.dataset.siteLabel;
-		} );
-		document.querySelectorAll( '[data-rsvpe-timezone-toggle]' ).forEach( function ( button ) {
-			var siteTimezone = button.dataset.rsvpeSiteTimezone || 'UTC';
-			button.setAttribute( 'aria-pressed', useVisitorTimezone ? 'true' : 'false' );
-			var template = useVisitorTimezone ? button.dataset.rsvpeShowSite : button.dataset.rsvpeShowLocal;
-			button.textContent = template ? template.replace( '%s', useVisitorTimezone ? siteTimezone : visitorTimezone ) : ( useVisitorTimezone ? siteTimezone : visitorTimezone );
+			var select = label.closest( '.rsvpe-detail, .rsvpe-event-browser, .rsvpe-calendar' );
+			var control = select ? select.querySelector( '[data-rsvpe-timezone-select]' ) : null;
+			label.textContent = control && activeTimezone !== control.dataset.rsvpeSiteTimezone ? activeTimezone : label.dataset.siteLabel;
 		} );
 		if ( activeCalendarEvent ) {
 			document.querySelector( '.rsvpe-dialog-when' ).textContent = formatCalendarTime( activeCalendarEvent );
@@ -49,23 +47,36 @@
 	}
 
 	function setupTimezoneControls() {
-		var buttons = document.querySelectorAll( '[data-rsvpe-timezone-toggle]' );
-		if ( ! buttons.length || ! window.Intl || ! Intl.DateTimeFormat ) { return; }
+		var controls = document.querySelectorAll( '[data-rsvpe-timezone-control]' );
+		if ( ! controls.length || ! window.Intl || ! Intl.DateTimeFormat ) { return; }
 		try {
 			visitorTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 			if ( ! visitorTimezone ) { return; }
 		} catch ( error ) {
 			return;
 		}
-		var siteTimezone = buttons[0].dataset.rsvpeSiteTimezone || 'UTC';
-		if ( siteTimezone !== visitorTimezone ) {
-			buttons.forEach( function ( button ) { button.hidden = false; } );
-		}
-		document.addEventListener( 'click', function ( event ) {
-			var button = event.target.closest( '[data-rsvpe-timezone-toggle]' );
-			if ( ! button ) { return; }
-			useVisitorTimezone = ! useVisitorTimezone;
-			renderTimezoneState();
+		activeTimezone = visitorTimezone;
+		var zones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf( 'timeZone' ) : [ 'Australia/Sydney', 'Australia/Melbourne', 'Australia/Brisbane', 'Australia/Perth', 'Europe/London', 'Europe/Tirane', 'America/New_York', 'America/Los_Angeles', 'Asia/Tokyo', 'Pacific/Auckland' ];
+		controls.forEach( function ( control ) {
+			var select = control.querySelector( '[data-rsvpe-timezone-select]' );
+			if ( ! select ) { return; }
+			var siteTimezone = select.dataset.rsvpeSiteTimezone || 'UTC';
+			var allZones = Array.from( new Set( [ visitorTimezone, siteTimezone ].concat( zones ) ) );			allZones.forEach( function ( zone ) {
+				var option = document.createElement( 'option' );
+				option.value = zone;
+				option.textContent = zone === visitorTimezone ? zone + ' (your device)' : ( zone === siteTimezone ? zone + ' (event timezone)' : zone );
+				select.appendChild( option );
+			} );
+			select.value = visitorTimezone;
+			select.addEventListener( 'change', function () {
+				activeTimezone = select.value;
+				controls.forEach( function ( otherControl ) {
+					var otherSelect = otherControl.querySelector( '[data-rsvpe-timezone-select]' );
+					if ( otherSelect ) { otherSelect.value = activeTimezone; }
+				} );
+				renderTimezoneState();
+			} );
+			control.hidden = false;
 		} );
 	}
 
