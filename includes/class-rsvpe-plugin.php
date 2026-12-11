@@ -41,6 +41,7 @@ final class RSVPE_Plugin {
 		) {$charset};";
 		dbDelta( $sql );
 		self::ensure_category();
+		self::restore_event_categories();
 		if ( ! get_option( 'rsvpe_settings' ) ) {
 			add_option( 'rsvpe_settings', self::default_settings() );
 		}
@@ -75,8 +76,43 @@ final class RSVPE_Plugin {
 		}
 	}
 
+	/** Restore the Events category assignment on existing event posts. */
+	private static function restore_event_categories() {
+		$term = get_term_by( 'slug', self::CATEGORY_SLUG, 'category' );
+		if ( ! $term || is_wp_error( $term ) ) {
+			return;
+		}
+		$event_ids = get_posts( array(
+			'post_type'              => 'post',
+			'post_status'            => 'any',
+			'posts_per_page'         => -1,
+			'fields'                 => 'ids',
+			'no_found_rows'          => true,
+			'update_post_meta_cache' => false,
+			'update_post_term_cache' => false,
+			'meta_query'             => array(
+				array(
+					'key'     => '_rsvpe_start',
+					'compare' => 'EXISTS',
+				),
+			),
+			'tax_query'              => array(
+				array(
+					'taxonomy' => 'category',
+				'field'    => 'term_id',
+				'terms'    => array( (int) $term->term_id ),
+				'operator' => 'NOT IN',
+				),
+			),
+		) );
+		foreach ( $event_ids as $event_id ) {
+			wp_set_object_terms( $event_id, self::CATEGORY_SLUG, 'category', true );
+		}
+	}
+
 	private function __construct() {
 		add_action( 'init', array( $this, 'register' ) );
+		add_action( 'created_category', array( $this, 'restore_category_assignments' ) );
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
 		add_action( 'admin_menu', array( $this, 'admin_menu' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( RSVPE_FILE ), array( $this, 'plugin_action_links' ) );
@@ -104,6 +140,14 @@ final class RSVPE_Plugin {
 
 	public function register() {
 		self::ensure_category();
+	}
+
+	/** Restore event assignments when the Events category is created manually. */
+	public function restore_category_assignments( $term_id ) {
+		$term = get_term( $term_id, 'category' );
+		if ( $term && ! is_wp_error( $term ) && self::CATEGORY_SLUG === $term->slug ) {
+			self::restore_event_categories();
+		}
 	}
 
 	public function register_block() {
@@ -941,6 +985,8 @@ final class RSVPE_Plugin {
 		$html .= '</dl>' . $this->timezone_toggle() . '<div class="rsvpe-calendar-actions"><a class="rsvpe-google-calendar-link" href="' . esc_url( $google_calendar_url ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Add to Google Calendar', 'rsvp-events' ) . '</a><a class="rsvpe-calendar-link" href="' . esc_url( admin_url( 'admin-post.php?action=rsvpe_calendar&event=' . $id ) ) . '">' . esc_html__( 'Download calendar file (.ics)', 'rsvp-events' ) . '</a></div>';
 		if ( empty( $settings['rsvp_enabled'] ) ) {
 			// Event details and calendar link remain useful when registration is off.
+		} elseif ( $this->event_rsvp_closed( $id ) ) {
+			$html .= '<p class="rsvpe-closed">' . esc_html__( 'RSVPs are closed for this event.', 'rsvp-events' ) . '</p>';
 		} elseif ( is_user_logged_in() && 'visitors' === $access ) {
 			$html .= '<p>' . esc_html__( 'This event accepts visitor RSVPs only.', 'rsvp-events' ) . '</p>';
 		} elseif ( ! is_user_logged_in() && 'logged_in' === $access ) {
@@ -1020,6 +1066,15 @@ final class RSVPE_Plugin {
 		return $settings;
 	}
 
+	/** Check whether an event has reached its RSVP closing time. */
+	private function event_rsvp_closed( $event_id ) {
+		$end   = get_post_meta( $event_id, '_rsvpe_end', true );
+		$start = get_post_meta( $event_id, '_rsvpe_start', true );
+		$close = $end ?: $start;
+		$timestamp = $close ? strtotime( $close . ' UTC' ) : false;
+		return false !== $timestamp && $timestamp <= time();
+	}
+
 	public function submit_rsvp() {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Event ID is required to select the event-specific nonce action below.
 		$event_id = absint( $_POST['event_id'] ?? 0 );
@@ -1027,6 +1082,9 @@ final class RSVPE_Plugin {
 		$event = get_post( $event_id );
 		if ( ! $event || ! get_post_meta( $event_id, '_rsvpe_start', true ) || ! $this->event_rsvp_settings( $event_id )['rsvp_enabled'] ) {
 			wp_die( esc_html__( 'This RSVP form has expired. Please return to the event and try again.', 'rsvp-events' ), '', array( 'response' => 400 ) );
+		}
+		if ( $this->event_rsvp_closed( $event_id ) ) {
+			wp_die( esc_html__( 'RSVPs are closed for this event.', 'rsvp-events' ), '', array( 'response' => 400 ) );
 		}
 		$settings = $this->event_rsvp_settings( $event_id );
 		$access = get_post_meta( $event_id, '_rsvpe_access', true );
