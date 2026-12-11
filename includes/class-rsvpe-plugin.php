@@ -82,6 +82,7 @@ final class RSVPE_Plugin {
 		if ( ! $term || is_wp_error( $term ) ) {
 			return;
 		}
+		// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- This recovery query runs only during activation or when the Events category is created.
 		$event_ids = get_posts( array(
 			'post_type'              => 'post',
 			'post_status'            => 'any',
@@ -89,24 +90,17 @@ final class RSVPE_Plugin {
 			'fields'                 => 'ids',
 			'no_found_rows'          => true,
 			'update_post_meta_cache' => false,
-			'update_post_term_cache' => false,
 			'meta_query'             => array(
 				array(
 					'key'     => '_rsvpe_start',
 					'compare' => 'EXISTS',
 				),
 			),
-			'tax_query'              => array(
-				array(
-					'taxonomy' => 'category',
-				'field'    => 'term_id',
-				'terms'    => array( (int) $term->term_id ),
-				'operator' => 'NOT IN',
-				),
-			),
 		) );
 		foreach ( $event_ids as $event_id ) {
-			wp_set_object_terms( $event_id, self::CATEGORY_SLUG, 'category', true );
+			if ( ! has_term( (int) $term->term_id, 'category', $event_id ) ) {
+				wp_set_object_terms( $event_id, self::CATEGORY_SLUG, 'category', true );
+			}
 		}
 	}
 
