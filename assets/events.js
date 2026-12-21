@@ -94,6 +94,18 @@
 		} );
 	}
 
+	function setupRsvpNotice() {
+		var notice = document.querySelector( '.rsvpe-notice' );
+		if ( ! notice ) { return; }
+		try {
+			notice.focus( { preventScroll: true } );
+		} catch ( error ) {
+			notice.focus();
+		}
+		var reducedMotion = window.matchMedia && window.matchMedia( '(prefers-reduced-motion: reduce)' ).matches;
+		notice.scrollIntoView( { behavior: reducedMotion ? 'auto' : 'smooth', block: 'center' } );
+	}
+
 	function setupCalendar( calendar ) {
 		calendar.addEventListener( 'click', function ( event ) {
 			var link = event.target.closest( '.rsvpe-calendar-event' );
@@ -123,6 +135,7 @@
 	}
 
 	document.addEventListener( 'DOMContentLoaded', function () {
+		setupRsvpNotice();
 		setupTimezoneControls();
 		document.querySelectorAll( '.rsvpe-event-browser' ).forEach( setupBrowser );
 		document.querySelectorAll( '.rsvpe-calendar' ).forEach( setupCalendar );

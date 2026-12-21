@@ -51,6 +51,9 @@ See `docs/release-readiness.md` for compatibility and end-to-end verification st
 * Close RSVP forms after the event ends and reject late submissions.
 * Restore existing event posts to the Events category when it is recreated.
 
+= 0.3.15 =
+* Scroll and move keyboard focus to the RSVP status message after submission.
+
 = 0.3.14 =
 * Improve timezone selector layout and sizing on event detail pages, including small screens.
 
