@@ -58,7 +58,8 @@ Record WordPress version, PHP version, theme, test account state, and pass/fail 
 - **Logged-in guest submission:** Submitted a synthetic guest email while logged in as the site owner. The guest received a separate RSVP row; the owner's pre-existing RSVP remained unchanged.
 - **Guest update:** Submitted the same synthetic guest email again with an updated name. The existing guest row updated in place and the owner's RSVP remained unchanged.
 - **Admin visibility:** The RSVP admin page now lists posts that have RSVP event metadata even when they have lost the Events category. The inspected dev event was Uncategorized before the fix.
+- **Category recovery and past events:** Existing event category assignments are restored on plugin activation or when the Events category is recreated. Past event RSVP forms remain closed.
 - **Confirmation response:** The form redirected back to the event and displayed “Your RSVP is confirmed.” The redirect now uses HTTP 303 so the follow-up request is a GET.
 - **Cleanup:** The synthetic guest row was marked Cancelled after verification. The pre-existing admin RSVP was not changed.
-- **Plugin Check:** Ran all categories against the canonical 0.3.17 install. Result: “Checks complete. No errors found.”
+- **Plugin Check:** Ran all categories against the canonical 0.3.17 install. Result: “Checks complete. 1 warning found.” The warning is `WordPress.DB.SlowDBQuery.slow_db_query_meta_key` for the recovery scan that finds RSVP event posts when restoring the Events category. It runs only during activation or category creation; there were no errors.
 - **Blank-page report:** The reported blank first response was not reproduced on dev. A successful RSVP and refresh-safe POST/redirect/GET response were verified; no cause is asserted for the report from sorocircle.com.
