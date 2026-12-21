@@ -165,7 +165,7 @@ final class RSVPE_Plugin {
 		add_action( 'save_post_post', array( $this, 'save_event' ), 10, 2 );
 		add_action( 'added_post_meta', array( $this, 'sync_event_registry' ), 10, 4 );
 		add_action( 'updated_post_meta', array( $this, 'sync_event_registry' ), 10, 4 );
-		add_action( 'deleted_post_meta', array( $this, 'sync_event_registry' ), 10, 4 );
+		add_action( 'deleted_post_meta', array( $this, 'remove_event_from_registry' ), 10, 3 );
 		add_action( 'rest_after_insert_post', array( $this, 'save_rest_event' ), 10, 3 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'assets' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'assets' ) );
@@ -198,6 +198,13 @@ final class RSVPE_Plugin {
 		if ( 'post' === get_post_type( $post_id ) && '' !== (string) $meta_value ) {
 			self::register_event_post( $post_id );
 		} else {
+			self::unregister_event_post( $post_id );
+		}
+	}
+
+	/** Remove an event when its start metadata is deleted. */
+	public function remove_event_from_registry( $meta_ids, $post_id, $meta_key ) {
+		if ( '_rsvpe_start' === $meta_key ) {
 			self::unregister_event_post( $post_id );
 		}
 	}
