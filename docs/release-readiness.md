@@ -51,3 +51,14 @@ Record WordPress version, PHP version, theme, test account state, and pass/fail 
 - **Plugin Check:** Ran all categories for the clean 0.3.9 release package. Result: “Checks complete. No errors found.”
 - **Package:** ZIP contains only the plugin entry point, readme, license, assets, and includes; tests, CI, and development tooling are excluded.
 - **Code checks:** PHP syntax checks and `git diff --check` passed.
+
+## 0.3.17 RSVP identity and visibility verification — 2026-12-21
+
+- **Dev install:** RSVP Events 0.3.17 installed and active from the canonical `rsvp-events` plugin folder on dev.hdyhaus.com (WordPress 7.2).
+- **Logged-in guest submission:** Submitted a synthetic guest email while logged in as the site owner. The guest received a separate RSVP row; the owner's pre-existing RSVP remained unchanged.
+- **Guest update:** Submitted the same synthetic guest email again with an updated name. The existing guest row updated in place and the owner's RSVP remained unchanged.
+- **Admin visibility:** The RSVP admin page now lists posts that have RSVP event metadata even when they have lost the Events category. The inspected dev event was Uncategorized before the fix.
+- **Confirmation response:** The form redirected back to the event and displayed “Your RSVP is confirmed.” The redirect now uses HTTP 303 so the follow-up request is a GET.
+- **Cleanup:** The synthetic guest row was marked Cancelled after verification. The pre-existing admin RSVP was not changed.
+- **Plugin Check:** Ran all categories against the canonical 0.3.17 install. Result: “Checks complete. No errors found.”
+- **Blank-page report:** The reported blank first response was not reproduced on dev. A successful RSVP and refresh-safe POST/redirect/GET response were verified; no cause is asserted for the report from sorocircle.com.

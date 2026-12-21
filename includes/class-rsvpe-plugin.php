@@ -661,7 +661,11 @@ final class RSVPE_Plugin {
 			'post_type'              => 'post',
 			'post_status'            => $post_status,
 			'posts_per_page'         => -1,
-			'category_name'          => self::CATEGORY_SLUG,
+			// Event metadata is the durable signal that a post belongs in RSVP admin.
+			// Keep orphaned events visible if a site owner deletes the Events category.
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- The RSVP admin view must include event posts even if the Events category was deleted.
+			'meta_key'               => '_rsvpe_start',
+			'meta_compare'           => 'EXISTS',
 			'orderby'                => 'ID',
 			'order'                  => 'ASC',
 			'no_found_rows'          => true,
@@ -1046,7 +1050,19 @@ final class RSVPE_Plugin {
 			/* translators: %d: Maximum number of guests allowed per RSVP. */
 			$this->redirect_message( $event_id, sprintf( __( 'You can reserve up to %d guests per RSVP.', 'rsvp-events' ), $max ) );
 		}
-		$existing = $this->find_rsvp( $event_id, get_current_user_id(), $email );
+		$user_id = get_current_user_id();
+		$user = wp_get_current_user();
+		// A logged-in organizer submitting for another email must not claim that RSVP
+		// as their own account record or overwrite their existing RSVP for this event.
+		if ( $user_id && $email && strtolower( $email ) !== strtolower( $user->user_email ) ) {
+			$user_id = 0;
+		}
+		$existing = $this->find_rsvp( $event_id, $user_id, $email );
+		if ( $existing ) {
+			// Preserve the account association when an organizer edits an existing
+			// guest RSVP by email.
+			$user_id = (int) $existing->user_id;
+		}
 		$capacity = absint( get_post_meta( $event_id, '_rsvpe_capacity', true ) );
 		$pending_counts = get_post_meta( $event_id, '_rsvpe_pending_capacity', true );
 		$statuses = $pending_counts ? array( 'pending', 'confirmed' ) : array( 'confirmed' );
@@ -1060,7 +1076,7 @@ final class RSVPE_Plugin {
 			$this->redirect_message( $event_id, __( 'Sorry, there are not enough places left for this RSVP.', 'rsvp-events' ) );
 		}
 		$now = current_time( 'mysql', true );
-		$row = array( 'event_id' => $event_id, 'user_id' => get_current_user_id(), 'name' => $name, 'email' => $email, 'phone' => $phone, 'guests' => $guests, 'status' => $status, 'payment_status' => $paid ? 'unpaid' : 'not_required', 'updated_at' => $now );
+		$row = array( 'event_id' => $event_id, 'user_id' => $user_id, 'name' => $name, 'email' => $email, 'phone' => $phone, 'guests' => $guests, 'status' => $status, 'payment_status' => $paid ? 'unpaid' : 'not_required', 'updated_at' => $now );
 		global $wpdb;
 		$table = $wpdb->prefix . self::TABLE_SUFFIX;
 		if ( $existing ) {
@@ -1096,7 +1112,7 @@ final class RSVPE_Plugin {
 	}
 
 	private function redirect_message( $event_id, $message ) {
-		wp_safe_redirect( add_query_arg( 'rsvpe_message', rawurlencode( $message ), get_permalink( $event_id ) ) );
+		wp_safe_redirect( add_query_arg( 'rsvpe_message', rawurlencode( $message ), get_permalink( $event_id ) ), 303, 'RSVP Events' );
 		exit;
 	}
 
@@ -1110,13 +1126,15 @@ final class RSVPE_Plugin {
 			return $cached;
 		}
 		$row = null;
-		if ( $user_id ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- RSVP records use this plugin's indexed custom table; the result is cached below.
-			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE event_id = %d AND user_id = %d ORDER BY id DESC LIMIT 1', $table, $event_id, $user_id ) );
-		}
-		if ( ! $row && $email ) {
+		// Match the submitted email first. A logged-in account may be submitting
+		// for a guest whose email differs from the account email.
+		if ( $email ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- RSVP records use this plugin's indexed custom table; the result is cached below.
 			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE event_id = %d AND email = %s ORDER BY id DESC LIMIT 1', $table, $event_id, $email ) );
+		}
+		if ( ! $row && $user_id ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- RSVP records use this plugin's indexed custom table; the result is cached below.
+			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE event_id = %d AND user_id = %d ORDER BY id DESC LIMIT 1', $table, $event_id, $user_id ) );
 		}
 		wp_cache_set( $cache_key, $row, 'rsvpe', 5 * MINUTE_IN_SECONDS );
 		return $row;
