@@ -41,6 +41,10 @@ See `docs/release-readiness.md` for compatibility and end-to-end verification st
 
 == Changelog ==
 
+= 0.3.16 =
+* Close RSVP forms after the event ends and reject late submissions.
+* Restore existing event posts to the Events category when it is recreated.
+
 = 0.3.14 =
 * Improve timezone selector layout and sizing on event detail pages, including small screens.
 
