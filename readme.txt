@@ -44,7 +44,8 @@ See `docs/release-readiness.md` for compatibility and end-to-end verification st
 = 0.3.18 =
 * Track event post IDs so admin listings and category recovery avoid slow post-meta queries.
 * Backfill existing event IDs in bounded batches and keep the registry synchronized as event metadata changes.
-* Add regression coverage for registry migration, event deletion, and Events category recreation.
+* Keep guest RSVPs separate from the logged-in organizer's RSVP and use a 303 confirmation redirect.
+* Close RSVP forms when an event ends and reject late submissions.
 
 = 0.3.16 =
 * Close RSVP forms after the event ends and reject late submissions.
