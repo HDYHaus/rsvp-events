@@ -6,6 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class RSVPE_Plugin {
 	const CATEGORY_SLUG = 'rsvp-event';
 	const TABLE_SUFFIX   = 'rsvpe_rsvps';
+	const EVENT_IDS_OPTION = 'rsvpe_event_post_ids';
 	private static $instance;
 	private static $syncing_series = false;
 
@@ -40,6 +41,7 @@ final class RSVPE_Plugin {
 			KEY status (status)
 		) {$charset};";
 		dbDelta( $sql );
+		self::rebuild_event_registry();
 		self::ensure_category();
 		self::restore_event_categories();
 		if ( ! get_option( 'rsvpe_settings' ) ) {
@@ -76,24 +78,77 @@ final class RSVPE_Plugin {
 		}
 	}
 
-	/** Restore the Events category assignment on existing event posts. */
+	/** Rebuild the event ID registry in bounded post batches during migration. */
+	private static function rebuild_event_registry() {
+		$event_ids = array();
+		$page      = 1;
+		$batch     = 200;
+		do {
+			$post_ids = get_posts( array(
+				'post_type'              => 'post',
+				'post_status'            => 'any',
+				'posts_per_page'         => $batch,
+				'paged'                  => $page,
+				'fields'                 => 'ids',
+				'orderby'                => 'ID',
+				'order'                  => 'ASC',
+				'no_found_rows'          => true,
+				'update_post_meta_cache' => true,
+				'update_post_term_cache' => false,
+			) );
+			foreach ( $post_ids as $post_id ) {
+				if ( get_post_meta( $post_id, '_rsvpe_start', true ) ) {
+					$event_ids[] = (int) $post_id;
+				}
+			}
+			$page++;
+		} while ( count( $post_ids ) === $batch );
+		update_option( self::EVENT_IDS_OPTION, $event_ids, false );
+	}
+
+	/** Ensure existing installs have a registry before event queries run. */
+	private static function ensure_event_registry() {
+		if ( null === get_option( self::EVENT_IDS_OPTION, null ) ) {
+			self::rebuild_event_registry();
+		}
+	}
+
+	/** Return registered event post IDs. */
+	private static function get_event_post_ids() {
+		self::ensure_event_registry();
+		$event_ids = get_option( self::EVENT_IDS_OPTION, array() );
+		return array_values( array_unique( array_filter( array_map( 'absint', (array) $event_ids ) ) ) );
+	}
+
+	/** Add a post to the event ID registry. */
+	private static function register_event_post( $post_id ) {
+		$event_ids = self::get_event_post_ids();
+		$post_id   = absint( $post_id );
+		if ( $post_id && ! in_array( $post_id, $event_ids, true ) ) {
+			$event_ids[] = $post_id;
+			sort( $event_ids, SORT_NUMERIC );
+			update_option( self::EVENT_IDS_OPTION, $event_ids, false );
+		}
+	}
+
+	/** Remove a post from the event ID registry. */
+	private static function unregister_event_post( $post_id ) {
+		$event_ids = self::get_event_post_ids();
+		$event_ids = array_values( array_diff( $event_ids, array( absint( $post_id ) ) ) );
+		update_option( self::EVENT_IDS_OPTION, $event_ids, false );
+	}
+
+	/** Restore the Events category assignment on registered event posts. */
 	private static function restore_event_categories() {
 		$term = get_term_by( 'slug', self::CATEGORY_SLUG, 'category' );
 		if ( ! $term || is_wp_error( $term ) ) {
 			return;
 		}
-		// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- This recovery query runs only during activation or when the Events category is created.
-		$event_ids = get_posts( array(
-			'post_type'              => 'post',
-			'post_status'            => 'any',
-			'posts_per_page'         => -1,
-			'fields'                 => 'ids',
-			'no_found_rows'          => true,
-			'update_post_meta_cache' => false,
-			'meta_key'               => '_rsvpe_start',
-			'meta_compare'           => 'EXISTS',
-		) );
-		foreach ( $event_ids as $event_id ) {
+		foreach ( self::get_event_post_ids() as $event_id ) {
+			if ( 'post' !== get_post_type( $event_id ) || ! metadata_exists( 'post', $event_id, '_rsvpe_start' ) ) {
+				self::unregister_event_post( $event_id );
+				continue;
+			}
 			if ( ! has_term( (int) $term->term_id, 'category', $event_id ) ) {
 				wp_set_object_terms( $event_id, self::CATEGORY_SLUG, 'category', true );
 			}
@@ -108,6 +163,9 @@ final class RSVPE_Plugin {
 		add_filter( 'plugin_action_links_' . plugin_basename( RSVPE_FILE ), array( $this, 'plugin_action_links' ) );
 		add_action( 'add_meta_boxes_post', array( $this, 'add_event_box' ) );
 		add_action( 'save_post_post', array( $this, 'save_event' ), 10, 2 );
+		add_action( 'added_post_meta', array( $this, 'sync_event_registry' ), 10, 4 );
+		add_action( 'updated_post_meta', array( $this, 'sync_event_registry' ), 10, 4 );
+		add_action( 'deleted_post_meta', array( $this, 'sync_event_registry' ), 10, 4 );
 		add_action( 'rest_after_insert_post', array( $this, 'save_rest_event' ), 10, 3 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'assets' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'assets' ) );
@@ -130,6 +188,18 @@ final class RSVPE_Plugin {
 
 	public function register() {
 		self::ensure_category();
+	}
+
+	/** Keep the event registry synchronized with the durable start metadata. */
+	public function sync_event_registry( $meta_id, $post_id, $meta_key, $meta_value ) {
+		if ( '_rsvpe_start' !== $meta_key ) {
+			return;
+		}
+		if ( 'post' === get_post_type( $post_id ) && '' !== (string) $meta_value ) {
+			self::register_event_post( $post_id );
+		} else {
+			self::unregister_event_post( $post_id );
+		}
 	}
 
 	/** Restore event assignments when the Events category is created manually. */
@@ -691,15 +761,15 @@ final class RSVPE_Plugin {
 	 * @return WP_Post[]
 	 */
 	private function get_event_posts( $post_status = 'publish' ) {
+		$event_ids = self::get_event_post_ids();
+		if ( ! $event_ids ) {
+			return array();
+		}
 		return get_posts( array(
 			'post_type'              => 'post',
 			'post_status'            => $post_status,
-			'posts_per_page'         => -1,
-			// Event metadata is the durable signal that a post belongs in RSVP admin.
-			// Keep orphaned events visible if a site owner deletes the Events category.
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- The RSVP admin view must include event posts even if the Events category was deleted.
-			'meta_key'               => '_rsvpe_start',
-			'meta_compare'           => 'EXISTS',
+			'post__in'               => $event_ids,
+			'posts_per_page'         => count( $event_ids ),
 			'orderby'                => 'ID',
 			'order'                  => 'ASC',
 			'no_found_rows'          => true,
@@ -1403,7 +1473,9 @@ final class RSVPE_Plugin {
 	}
 
 	public function delete_event_rsvps( $post_id ) {
-		if ( 'post' !== get_post_type( $post_id ) || ! get_post_meta( $post_id, '_rsvpe_start', true ) ) { return; }
+		if ( 'post' !== get_post_type( $post_id ) ) { return; }
+		self::unregister_event_post( $post_id );
+		if ( ! get_post_meta( $post_id, '_rsvpe_start', true ) ) { return; }
 		global $wpdb;
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This deletes plugin-owned custom table records; related read caches are invalidated below.
 		$delete_result = $wpdb->delete( $wpdb->prefix . self::TABLE_SUFFIX, array( 'event_id' => $post_id ) );

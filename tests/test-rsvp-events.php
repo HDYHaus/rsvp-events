@@ -44,6 +44,51 @@ class RSVPE_Release_Readiness_Test extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'rsvpe-calendar-grid', $html );
 	}
 
+	public function test_event_registry_migration_finds_existing_events_and_restores_category() {
+		$event_id = self::factory()->post->create( array(
+			'post_title'  => 'Uncategorized registry event',
+			'post_status' => 'publish',
+		) );
+		update_post_meta( $event_id, '_rsvpe_start', '2027-01-01 18:00:00' );
+		$term = get_term_by( 'slug', RSVPE_Plugin::CATEGORY_SLUG, 'category' );
+		$this->assertNotWPError( wp_delete_term( $term->term_id, 'category' ) );
+		delete_option( RSVPE_Plugin::EVENT_IDS_OPTION );
+
+		RSVPE_Plugin::activate();
+		$registered_ids = get_option( RSVPE_Plugin::EVENT_IDS_OPTION );
+		$this->assertContains( $event_id, $registered_ids );
+		$this->assertTrue( has_term( RSVPE_Plugin::CATEGORY_SLUG, 'category', $event_id ) );
+
+		$method = new ReflectionMethod( 'RSVPE_Plugin', 'get_event_posts' );
+		$method->setAccessible( true );
+		$events = $method->invoke( RSVPE_Plugin::instance(), 'publish' );
+		$this->assertContains( $event_id, wp_list_pluck( $events, 'ID' ) );
+	}
+
+	public function test_event_registry_tracks_metadata_changes_and_deletion() {
+		$event_id = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		update_post_meta( $event_id, '_rsvpe_start', '2027-01-01 18:00:00' );
+		$this->assertContains( $event_id, get_option( RSVPE_Plugin::EVENT_IDS_OPTION ) );
+
+		delete_post_meta( $event_id, '_rsvpe_start' );
+		$this->assertNotContains( $event_id, get_option( RSVPE_Plugin::EVENT_IDS_OPTION ) );
+
+		update_post_meta( $event_id, '_rsvpe_start', '2027-01-01 18:00:00' );
+		wp_delete_post( $event_id, true );
+		$this->assertNotContains( $event_id, get_option( RSVPE_Plugin::EVENT_IDS_OPTION ) );
+	}
+
+	public function test_recreated_events_category_restores_registered_posts() {
+		$event_id = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		update_post_meta( $event_id, '_rsvpe_start', '2027-01-01 18:00:00' );
+		$term = get_term_by( 'slug', RSVPE_Plugin::CATEGORY_SLUG, 'category' );
+		wp_delete_term( $term->term_id, 'category' );
+		$this->assertFalse( has_term( RSVPE_Plugin::CATEGORY_SLUG, 'category', $event_id ) );
+
+		wp_insert_term( 'Events', 'category', array( 'slug' => RSVPE_Plugin::CATEGORY_SLUG ) );
+		$this->assertTrue( has_term( RSVPE_Plugin::CATEGORY_SLUG, 'category', $event_id ) );
+	}
+
 	public function test_confirmation_email_uses_event_template_and_prefilled_google_calendar_link() {
 		$event_id = self::factory()->post->create( array(
 			'post_title'   => 'Email & Calendar event',

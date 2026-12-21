@@ -63,3 +63,10 @@ Record WordPress version, PHP version, theme, test account state, and pass/fail 
 - **Cleanup:** The synthetic guest row was marked Cancelled after verification. The pre-existing admin RSVP was not changed.
 - **Plugin Check:** Ran all categories against the canonical 0.3.17 install. Result: “Checks complete. 1 warning found.” The warning is `WordPress.DB.SlowDBQuery.slow_db_query_meta_key` for the recovery scan that finds RSVP event posts when restoring the Events category. It runs only during activation or category creation; there were no errors.
 - **Blank-page report:** The reported blank first response was not reproduced on dev. A successful RSVP and refresh-safe POST/redirect/GET response were verified; no cause is asserted for the report from sorocircle.com.
+
+## 0.3.18 event registry verification — 2026-12-21
+
+- **Registry migration:** Updated RSVP Events on dev.hdyhaus.com and opened the RSVP admin list. All 22 events remained visible after the existing event IDs were backfilled.
+- **Category recovery:** Deleted the `rsvp-event` category on dev. Plugin initialization recreated it, and the RSVP Events registry restored its assignments; WordPress showed 22 posts assigned to the recreated category.
+- **Plugin Check:** Ran all categories against the canonical 0.3.18 install. Result: “Checks complete. No errors found.” No warnings were reported.
+- **Automated tests:** Added migration, category recreation, metadata change, and deletion tests, and fixed the test bootstrap so PHPUnit no longer exits before loading WordPress. The integration suite still could not complete because PHPUnit could not connect to its local test database; PHP syntax checks passed and the equivalent migration/category recovery path was verified on dev.
