@@ -51,3 +51,23 @@ Record WordPress version, PHP version, theme, test account state, and pass/fail 
 - **Plugin Check:** Ran all categories for the clean 0.3.9 release package. Result: “Checks complete. No errors found.”
 - **Package:** ZIP contains only the plugin entry point, readme, license, assets, and includes; tests, CI, and development tooling are excluded.
 - **Code checks:** PHP syntax checks and `git diff --check` passed.
+
+## 0.3.17 RSVP identity and visibility verification — 2026-12-21
+
+- **Dev install:** RSVP Events 0.3.17 installed and active from the canonical `rsvp-events` plugin folder on dev.hdyhaus.com (WordPress 7.2).
+- **Logged-in guest submission:** Submitted a synthetic guest email while logged in as the site owner. The guest received a separate RSVP row; the owner's pre-existing RSVP remained unchanged.
+- **Guest update:** Submitted the same synthetic guest email again with an updated name. The existing guest row updated in place and the owner's RSVP remained unchanged.
+- **Admin visibility:** The RSVP admin page now lists posts that have RSVP event metadata even when they have lost the Events category. The inspected dev event was Uncategorized before the fix.
+- **Category recovery and past events:** Existing event category assignments are restored on plugin activation or when the Events category is recreated. Past event RSVP forms remain closed.
+- **Confirmation response:** The form redirected back to the event and displayed “Your RSVP is confirmed.” The redirect now uses HTTP 303 so the follow-up request is a GET.
+- **Cleanup:** The synthetic guest row was marked Cancelled after verification. The pre-existing admin RSVP was not changed.
+- **Plugin Check:** Ran all categories against the canonical 0.3.17 install. Result: “Checks complete. 1 warning found.” The warning is `WordPress.DB.SlowDBQuery.slow_db_query_meta_key` for the recovery scan that finds RSVP event posts when restoring the Events category. It runs only during activation or category creation; there were no errors.
+- **Blank-page report:** The reported blank first response was not reproduced on dev. A successful RSVP and refresh-safe POST/redirect/GET response were verified; no cause is asserted for the report from sorocircle.com.
+
+## 0.3.18 event registry verification — 2026-12-21
+
+- **Registry migration:** Updated RSVP Events on dev.hdyhaus.com and opened the RSVP admin list. All 22 events remained visible after the existing event IDs were backfilled.
+- **Category recovery:** Deleted the `rsvp-event` category on dev. Plugin initialization recreated it, and the RSVP Events registry restored its assignments; WordPress showed 22 posts assigned to the recreated category.
+- **Plugin Check:** Ran all categories against the canonical 0.3.18 install. Result: “Checks complete. No errors found.” No warnings were reported.
+- **Automated tests:** GitHub Actions passed all 12 integration tests (49 assertions) on six PHP/WordPress combinations. Coverage includes migration across multiple 200-post batches, idempotent repeat activation, metadata removal and event deletion, recurring event registration, REST event updates, category recreation, preservation of an existing RSVP row, guest lookup while logged in as an organizer, RSVP closing at event end, and confirmation notice focus. The test bootstrap no longer exits before loading WordPress.
+- **Compatibility matrix:** GitHub Actions run 50792677585 passed all six configured PHP/WordPress combinations: PHP 7.4 with WordPress 6.3 and latest, PHP 8.0 with latest, PHP 8.2 with WordPress 6.7, PHP 8.3 with latest, and PHP 8.4 with latest.

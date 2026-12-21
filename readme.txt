@@ -4,7 +4,7 @@ Tags: events, calendar, rsvp, registration, recurring
 Requires at least: 6.3
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 0.3.15
+Stable tag: 0.3.18
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -40,6 +40,16 @@ To restore, use the host's documented restore process to restore the database an
 See `docs/release-readiness.md` for compatibility and end-to-end verification steps.
 
 == Changelog ==
+
+= 0.3.18 =
+* Track event post IDs so admin listings and category recovery avoid slow post-meta queries.
+* Backfill existing event IDs in bounded batches and keep the registry synchronized as event metadata changes.
+* Keep guest RSVPs separate from the logged-in organizer's RSVP and use a 303 confirmation redirect.
+* Close RSVP forms when an event ends and reject late submissions.
+
+= 0.3.16 =
+* Close RSVP forms after the event ends and reject late submissions.
+* Restore existing event posts to the Events category when it is recreated.
 
 = 0.3.15 =
 * Scroll and move keyboard focus to the RSVP status message after submission.

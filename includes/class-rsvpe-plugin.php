@@ -6,6 +6,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 final class RSVPE_Plugin {
 	const CATEGORY_SLUG = 'rsvp-event';
 	const TABLE_SUFFIX   = 'rsvpe_rsvps';
+	const EVENT_IDS_OPTION = 'rsvpe_event_post_ids';
 	private static $instance;
 	private static $syncing_series = false;
 
@@ -40,7 +41,9 @@ final class RSVPE_Plugin {
 			KEY status (status)
 		) {$charset};";
 		dbDelta( $sql );
+		self::rebuild_event_registry();
 		self::ensure_category();
+		self::restore_event_categories();
 		if ( ! get_option( 'rsvpe_settings' ) ) {
 			add_option( 'rsvpe_settings', self::default_settings() );
 		}
@@ -75,13 +78,94 @@ final class RSVPE_Plugin {
 		}
 	}
 
+	/** Rebuild the event ID registry in bounded post batches during migration. */
+	private static function rebuild_event_registry() {
+		$event_ids = array();
+		$page      = 1;
+		$batch     = 200;
+		do {
+			$post_ids = get_posts( array(
+				'post_type'              => 'post',
+				'post_status'            => 'any',
+				'posts_per_page'         => $batch,
+				'paged'                  => $page,
+				'fields'                 => 'ids',
+				'orderby'                => 'ID',
+				'order'                  => 'ASC',
+				'no_found_rows'          => true,
+				'update_post_meta_cache' => true,
+				'update_post_term_cache' => false,
+			) );
+			foreach ( $post_ids as $post_id ) {
+				if ( get_post_meta( $post_id, '_rsvpe_start', true ) ) {
+					$event_ids[] = (int) $post_id;
+				}
+			}
+			$page++;
+		} while ( count( $post_ids ) === $batch );
+		update_option( self::EVENT_IDS_OPTION, $event_ids, false );
+	}
+
+	/** Ensure existing installs have a registry before event queries run. */
+	private static function ensure_event_registry() {
+		if ( null === get_option( self::EVENT_IDS_OPTION, null ) ) {
+			self::rebuild_event_registry();
+		}
+	}
+
+	/** Return registered event post IDs. */
+	private static function get_event_post_ids() {
+		self::ensure_event_registry();
+		$event_ids = get_option( self::EVENT_IDS_OPTION, array() );
+		return array_values( array_unique( array_filter( array_map( 'absint', (array) $event_ids ) ) ) );
+	}
+
+	/** Add a post to the event ID registry. */
+	private static function register_event_post( $post_id ) {
+		$event_ids = self::get_event_post_ids();
+		$post_id   = absint( $post_id );
+		if ( $post_id && ! in_array( $post_id, $event_ids, true ) ) {
+			$event_ids[] = $post_id;
+			sort( $event_ids, SORT_NUMERIC );
+			update_option( self::EVENT_IDS_OPTION, $event_ids, false );
+		}
+	}
+
+	/** Remove a post from the event ID registry. */
+	private static function unregister_event_post( $post_id ) {
+		$event_ids = self::get_event_post_ids();
+		$event_ids = array_values( array_diff( $event_ids, array( absint( $post_id ) ) ) );
+		update_option( self::EVENT_IDS_OPTION, $event_ids, false );
+	}
+
+	/** Restore the Events category assignment on registered event posts. */
+	private static function restore_event_categories() {
+		$term = get_term_by( 'slug', self::CATEGORY_SLUG, 'category' );
+		if ( ! $term || is_wp_error( $term ) ) {
+			return;
+		}
+		foreach ( self::get_event_post_ids() as $event_id ) {
+			if ( 'post' !== get_post_type( $event_id ) || ! metadata_exists( 'post', $event_id, '_rsvpe_start' ) ) {
+				self::unregister_event_post( $event_id );
+				continue;
+			}
+			if ( ! has_term( (int) $term->term_id, 'category', $event_id ) ) {
+				wp_set_object_terms( $event_id, self::CATEGORY_SLUG, 'category', true );
+			}
+		}
+	}
+
 	private function __construct() {
 		add_action( 'init', array( $this, 'register' ) );
+		add_action( 'created_category', array( $this, 'restore_category_assignments' ) );
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
 		add_action( 'admin_menu', array( $this, 'admin_menu' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( RSVPE_FILE ), array( $this, 'plugin_action_links' ) );
 		add_action( 'add_meta_boxes_post', array( $this, 'add_event_box' ) );
 		add_action( 'save_post_post', array( $this, 'save_event' ), 10, 2 );
+		add_action( 'added_post_meta', array( $this, 'sync_event_registry' ), 10, 4 );
+		add_action( 'updated_post_meta', array( $this, 'sync_event_registry' ), 10, 4 );
+		add_action( 'deleted_post_meta', array( $this, 'remove_event_from_registry' ), 10, 3 );
 		add_action( 'rest_after_insert_post', array( $this, 'save_rest_event' ), 10, 3 );
 		add_action( 'wp_enqueue_scripts', array( $this, 'assets' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'assets' ) );
@@ -104,6 +188,33 @@ final class RSVPE_Plugin {
 
 	public function register() {
 		self::ensure_category();
+	}
+
+	/** Keep the event registry synchronized with the durable start metadata. */
+	public function sync_event_registry( $meta_id, $post_id, $meta_key, $meta_value ) {
+		if ( '_rsvpe_start' !== $meta_key ) {
+			return;
+		}
+		if ( 'post' === get_post_type( $post_id ) && '' !== (string) $meta_value ) {
+			self::register_event_post( $post_id );
+		} else {
+			self::unregister_event_post( $post_id );
+		}
+	}
+
+	/** Remove an event when its start metadata is deleted. */
+	public function remove_event_from_registry( $meta_ids, $post_id, $meta_key ) {
+		if ( '_rsvpe_start' === $meta_key ) {
+			self::unregister_event_post( $post_id );
+		}
+	}
+
+	/** Restore event assignments when the Events category is created manually. */
+	public function restore_category_assignments( $term_id ) {
+		$term = get_term( $term_id, 'category' );
+		if ( $term && ! is_wp_error( $term ) && self::CATEGORY_SLUG === $term->slug ) {
+			self::restore_event_categories();
+		}
 	}
 
 	public function register_block() {
@@ -657,11 +768,15 @@ final class RSVPE_Plugin {
 	 * @return WP_Post[]
 	 */
 	private function get_event_posts( $post_status = 'publish' ) {
+		$event_ids = self::get_event_post_ids();
+		if ( ! $event_ids ) {
+			return array();
+		}
 		return get_posts( array(
 			'post_type'              => 'post',
 			'post_status'            => $post_status,
-			'posts_per_page'         => -1,
-			'category_name'          => self::CATEGORY_SLUG,
+			'post__in'               => $event_ids,
+			'posts_per_page'         => count( $event_ids ),
 			'orderby'                => 'ID',
 			'order'                  => 'ASC',
 			'no_found_rows'          => true,
@@ -941,6 +1056,8 @@ final class RSVPE_Plugin {
 		$html .= '</dl>' . $this->timezone_toggle() . '<div class="rsvpe-calendar-actions"><a class="rsvpe-google-calendar-link" href="' . esc_url( $google_calendar_url ) . '" target="_blank" rel="noopener noreferrer">' . esc_html__( 'Add to Google Calendar', 'rsvp-events' ) . '</a><a class="rsvpe-calendar-link" href="' . esc_url( admin_url( 'admin-post.php?action=rsvpe_calendar&event=' . $id ) ) . '">' . esc_html__( 'Download calendar file (.ics)', 'rsvp-events' ) . '</a></div>';
 		if ( empty( $settings['rsvp_enabled'] ) ) {
 			// Event details and calendar link remain useful when registration is off.
+		} elseif ( $this->event_rsvp_closed( $id ) ) {
+			$html .= '<p class="rsvpe-closed">' . esc_html__( 'RSVPs are closed for this event.', 'rsvp-events' ) . '</p>';
 		} elseif ( is_user_logged_in() && 'visitors' === $access ) {
 			$html .= '<p>' . esc_html__( 'This event accepts visitor RSVPs only.', 'rsvp-events' ) . '</p>';
 		} elseif ( ! is_user_logged_in() && 'logged_in' === $access ) {
@@ -1020,6 +1137,15 @@ final class RSVPE_Plugin {
 		return $settings;
 	}
 
+	/** Check whether an event has reached its RSVP closing time. */
+	private function event_rsvp_closed( $event_id ) {
+		$end   = get_post_meta( $event_id, '_rsvpe_end', true );
+		$start = get_post_meta( $event_id, '_rsvpe_start', true );
+		$close = $end ?: $start;
+		$timestamp = $close ? strtotime( $close . ' UTC' ) : false;
+		return false !== $timestamp && $timestamp <= time();
+	}
+
 	public function submit_rsvp() {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Event ID is required to select the event-specific nonce action below.
 		$event_id = absint( $_POST['event_id'] ?? 0 );
@@ -1027,6 +1153,9 @@ final class RSVPE_Plugin {
 		$event = get_post( $event_id );
 		if ( ! $event || ! get_post_meta( $event_id, '_rsvpe_start', true ) || ! $this->event_rsvp_settings( $event_id )['rsvp_enabled'] ) {
 			wp_die( esc_html__( 'This RSVP form has expired. Please return to the event and try again.', 'rsvp-events' ), '', array( 'response' => 400 ) );
+		}
+		if ( $this->event_rsvp_closed( $event_id ) ) {
+			wp_die( esc_html__( 'RSVPs are closed for this event.', 'rsvp-events' ), '', array( 'response' => 400 ) );
 		}
 		$settings = $this->event_rsvp_settings( $event_id );
 		$access = get_post_meta( $event_id, '_rsvpe_access', true );
@@ -1046,7 +1175,19 @@ final class RSVPE_Plugin {
 			/* translators: %d: Maximum number of guests allowed per RSVP. */
 			$this->redirect_message( $event_id, sprintf( __( 'You can reserve up to %d guests per RSVP.', 'rsvp-events' ), $max ) );
 		}
-		$existing = $this->find_rsvp( $event_id, get_current_user_id(), $email );
+		$user_id = get_current_user_id();
+		$user = wp_get_current_user();
+		// A logged-in organizer submitting for another email must not claim that RSVP
+		// as their own account record or overwrite their existing RSVP for this event.
+		if ( $user_id && $email && strtolower( $email ) !== strtolower( $user->user_email ) ) {
+			$user_id = 0;
+		}
+		$existing = $this->find_rsvp( $event_id, $user_id, $email );
+		if ( $existing ) {
+			// Preserve the account association when an organizer edits an existing
+			// guest RSVP by email.
+			$user_id = (int) $existing->user_id;
+		}
 		$capacity = absint( get_post_meta( $event_id, '_rsvpe_capacity', true ) );
 		$pending_counts = get_post_meta( $event_id, '_rsvpe_pending_capacity', true );
 		$statuses = $pending_counts ? array( 'pending', 'confirmed' ) : array( 'confirmed' );
@@ -1060,7 +1201,7 @@ final class RSVPE_Plugin {
 			$this->redirect_message( $event_id, __( 'Sorry, there are not enough places left for this RSVP.', 'rsvp-events' ) );
 		}
 		$now = current_time( 'mysql', true );
-		$row = array( 'event_id' => $event_id, 'user_id' => get_current_user_id(), 'name' => $name, 'email' => $email, 'phone' => $phone, 'guests' => $guests, 'status' => $status, 'payment_status' => $paid ? 'unpaid' : 'not_required', 'updated_at' => $now );
+		$row = array( 'event_id' => $event_id, 'user_id' => $user_id, 'name' => $name, 'email' => $email, 'phone' => $phone, 'guests' => $guests, 'status' => $status, 'payment_status' => $paid ? 'unpaid' : 'not_required', 'updated_at' => $now );
 		global $wpdb;
 		$table = $wpdb->prefix . self::TABLE_SUFFIX;
 		if ( $existing ) {
@@ -1096,7 +1237,7 @@ final class RSVPE_Plugin {
 	}
 
 	private function redirect_message( $event_id, $message ) {
-		wp_safe_redirect( add_query_arg( 'rsvpe_message', rawurlencode( $message ), get_permalink( $event_id ) ) );
+		wp_safe_redirect( add_query_arg( 'rsvpe_message', rawurlencode( $message ), get_permalink( $event_id ) ), 303, 'RSVP Events' );
 		exit;
 	}
 
@@ -1110,13 +1251,15 @@ final class RSVPE_Plugin {
 			return $cached;
 		}
 		$row = null;
-		if ( $user_id ) {
-			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- RSVP records use this plugin's indexed custom table; the result is cached below.
-			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE event_id = %d AND user_id = %d ORDER BY id DESC LIMIT 1', $table, $event_id, $user_id ) );
-		}
-		if ( ! $row && $email ) {
+		// Match the submitted email first. A logged-in account may be submitting
+		// for a guest whose email differs from the account email.
+		if ( $email ) {
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- RSVP records use this plugin's indexed custom table; the result is cached below.
 			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE event_id = %d AND email = %s ORDER BY id DESC LIMIT 1', $table, $event_id, $email ) );
+		}
+		if ( ! $row && $user_id ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- RSVP records use this plugin's indexed custom table; the result is cached below.
+			$row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE event_id = %d AND user_id = %d ORDER BY id DESC LIMIT 1', $table, $event_id, $user_id ) );
 		}
 		wp_cache_set( $cache_key, $row, 'rsvpe', 5 * MINUTE_IN_SECONDS );
 		return $row;
@@ -1337,7 +1480,9 @@ final class RSVPE_Plugin {
 	}
 
 	public function delete_event_rsvps( $post_id ) {
-		if ( 'post' !== get_post_type( $post_id ) || ! get_post_meta( $post_id, '_rsvpe_start', true ) ) { return; }
+		if ( 'post' !== get_post_type( $post_id ) ) { return; }
+		self::unregister_event_post( $post_id );
+		if ( ! get_post_meta( $post_id, '_rsvpe_start', true ) ) { return; }
 		global $wpdb;
 	// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This deletes plugin-owned custom table records; related read caches are invalidated below.
 		$delete_result = $wpdb->delete( $wpdb->prefix . self::TABLE_SUFFIX, array( 'event_id' => $post_id ) );
