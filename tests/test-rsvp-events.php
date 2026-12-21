@@ -36,6 +36,62 @@ class RSVPE_Release_Readiness_Test extends WP_UnitTestCase {
 		$this->assertContains( 'payment_status', $columns );
 	}
 
+	public function test_admin_guest_rsvp_lookup_does_not_match_admin_account_rsvp() {
+		global $wpdb;
+		$event_id = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		$user_id  = self::factory()->user->create( array( 'user_email' => 'organizer@example.test' ) );
+		wp_set_current_user( $user_id );
+		$table = $wpdb->prefix . RSVPE_Plugin::TABLE_SUFFIX;
+		$wpdb->insert( $table, array(
+			'event_id'       => $event_id,
+			'user_id'        => $user_id,
+			'name'           => 'Organizer',
+			'email'          => 'organizer@example.test',
+			'phone'          => '',
+			'guests'         => 1,
+			'status'         => 'confirmed',
+			'payment_status' => 'not_required',
+			'created_at'     => current_time( 'mysql', true ),
+			'updated_at'     => current_time( 'mysql', true ),
+		) );
+		$organizer_rsvp_id = (int) $wpdb->insert_id;
+
+		$method = new ReflectionMethod( 'RSVPE_Plugin', 'find_rsvp' );
+		$method->setAccessible( true );
+		$wpdb->insert( $table, array(
+			'event_id'       => $event_id,
+			'user_id'        => 0,
+			'name'           => 'Guest',
+			'email'          => 'guest@example.test',
+			'phone'          => '',
+			'guests'         => 1,
+			'status'         => 'confirmed',
+			'payment_status' => 'not_required',
+			'created_at'     => current_time( 'mysql', true ),
+			'updated_at'     => current_time( 'mysql', true ),
+		) );
+		$guest = $method->invoke( RSVPE_Plugin::instance(), $event_id, 0, 'guest@example.test' );
+		$this->assertNotSame( $organizer_rsvp_id, (int) $guest->id );
+		$this->assertSame( 'guest@example.test', $guest->email );
+		$this->assertSame( 0, (int) $guest->user_id );
+	}
+
+	public function test_rsvp_closes_at_event_end_and_stays_open_before_end() {
+		$event_id = self::factory()->post->create( array( 'post_status' => 'publish' ) );
+		$method   = new ReflectionMethod( 'RSVPE_Plugin', 'event_rsvp_closed' );
+		$method->setAccessible( true );
+
+		update_post_meta( $event_id, '_rsvpe_start', gmdate( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ) );
+		update_post_meta( $event_id, '_rsvpe_end', gmdate( 'Y-m-d H:i:s', time() + HOUR_IN_SECONDS ) );
+		$this->assertFalse( $method->invoke( RSVPE_Plugin::instance(), $event_id ) );
+
+		update_post_meta( $event_id, '_rsvpe_end', gmdate( 'Y-m-d H:i:s', time() - MINUTE_IN_SECONDS ) );
+		$this->assertTrue( $method->invoke( RSVPE_Plugin::instance(), $event_id ) );
+
+		delete_post_meta( $event_id, '_rsvpe_end' );
+		$this->assertTrue( $method->invoke( RSVPE_Plugin::instance(), $event_id ) );
+	}
+
 	public function test_calendar_view_renders_month_navigation_and_empty_state() {
 		$html = do_shortcode( '[rsvp_events view="calendar"]' );
 
