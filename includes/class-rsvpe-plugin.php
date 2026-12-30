@@ -1226,8 +1226,9 @@ final class RSVPE_Plugin {
 			 *
 			 * @param string $event_slug Public event slug.
 			 * @param string $status     Initial RSVP status: confirmed or pending.
+			 * @param int    $rsvp_id    Internal RSVP row ID for local idempotency only.
 			 */
-			do_action( 'rsvpe_rsvp_created', sanitize_title( $event->post_name ), sanitize_key( $status ) );
+			do_action( 'rsvpe_rsvp_created', sanitize_title( $event->post_name ), sanitize_key( $status ), $rsvp_id );
 		}
 		$this->invalidate_rsvp_cache( $event_id );
 		if ( $settings['email'] && $email ) {
