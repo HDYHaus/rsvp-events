@@ -1218,6 +1218,17 @@ final class RSVPE_Plugin {
 			self::log_database_error( $existing ? 'Updating an RSVP' : 'Creating an RSVP', $event_id );
 			$this->redirect_message( $event_id, __( 'We could not save your RSVP. Please try again later.', 'rsvp-events' ) );
 		}
+		if ( ! $existing ) {
+			/**
+			 * Notify integrations after a new RSVP row has been written successfully.
+			 * Existing RSVP updates and failed writes do not fire this action.
+			 * No visitor-supplied contact details are exposed to callbacks.
+			 *
+			 * @param string $event_slug Public event slug.
+			 * @param string $status     Initial RSVP status: confirmed or pending.
+			 */
+			do_action( 'rsvpe_rsvp_created', sanitize_title( $event->post_name ), sanitize_key( $status ) );
+		}
 		$this->invalidate_rsvp_cache( $event_id );
 		if ( $settings['email'] && $email ) {
 			if ( ! $this->send_confirmation( $event_id, $email, $name, $guests, $status ) ) {
